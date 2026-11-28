@@ -1,20 +1,75 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/invitations/application/invitations_providers.dart';
 import '../../features/notifications/application/notifications_providers.dart';
+import '../../features/notifications/data/notifications_repository.dart';
 import '../theme/brand_colors.dart';
+import 'motion.dart';
 
 /// Pestañas principales: Inicio, Calendario, Deportes, Avisos y Atletas.
 /// La pestaña activa se marca con una barra dorada (versión 3).
-class MainShell extends ConsumerWidget {
+///
+/// Además vigila la bandeja: al volver a la App y cada minuto la actualiza, y
+/// si hay una lesión sin «Enterado» abre la alerta sola.
+class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.shell});
 
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell>
+    with WidgetsBindingObserver {
+  Timer? _poll;
+
+  /// Alerta abierta en este momento (para no abrirla dos veces).
+  int? _showing;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (!inTests) {
+      _poll = Timer.periodic(
+        const Duration(minutes: 1),
+        (_) => ref.invalidate(notificationsProvider),
+      );
+    }
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _maybeAlert(ref.read(pendingInjuryProvider)),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(notificationsProvider);
+    }
+  }
+
+  void _maybeAlert(AppNotification? n) {
+    if (n == null || _showing != null || !mounted) return;
+    _showing = n.id;
+    context.push('/alerta', extra: n).whenComplete(() => _showing = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(pendingInjuryProvider, (_, n) => _maybeAlert(n));
+    final shell = widget.shell;
     final pending = ref.watch(invitationsProvider).value?.length ?? 0;
     final unread = ref.watch(unreadNotificationsProvider);
     const tabs = [

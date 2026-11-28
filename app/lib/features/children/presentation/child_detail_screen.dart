@@ -9,6 +9,7 @@ import '../../../core/theme/typography.dart';
 import '../../../core/time/guatemala_time.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/org_crest.dart';
+import '../../../core/widgets/radar_chart.dart';
 import '../../../core/widgets/sport_icon.dart';
 import '../../invitations/application/invitations_providers.dart';
 import '../../sports/application/sports_providers.dart';
@@ -203,6 +204,7 @@ class _ChildDetailState extends ConsumerState<_ChildDetail> {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
             child: _SeasonStats(stats: sportStats),
           ),
+        if (child.sports.any((s) => s.id != null)) _Evaluation(child: child),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
           child: Column(
@@ -244,6 +246,92 @@ class _ChildDetailState extends ConsumerState<_ChildDetail> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Evaluación del coach en radar (0–100), por deporte. Si el hijo juega un
+/// solo deporte y el coach aún no lo evalúa, no se muestra.
+class _Evaluation extends ConsumerStatefulWidget {
+  const _Evaluation({required this.child});
+
+  final Child child;
+
+  @override
+  ConsumerState<_Evaluation> createState() => _EvaluationState();
+}
+
+class _EvaluationState extends ConsumerState<_Evaluation> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final sports = [
+      for (final s in widget.child.sports)
+        if (s.id != null) s,
+    ];
+    final sport = sports[_index.clamp(0, sports.length - 1)];
+    final eval = ref.watch(evaluationProvider((widget.child.id, sport.id!)));
+    final attributes = eval.value?.attributes;
+    if (sports.length == 1 && (attributes == null || attributes.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+    final palette = sportPalette(sport.code);
+    final updated = eval.value?.updatedAt == null
+        ? null
+        : GuatemalaTime.parse(eval.value!.updatedAt!);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'EVALUACIÓN DEL COACH',
+            style: PpdType.label(color: PpdColors.muted),
+          ),
+          if (sports.length > 1) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (var i = 0; i < sports.length; i++)
+                  ChoiceChip(
+                    label: Text(sports[i].name),
+                    selected: sports[i] == sport,
+                    onSelected: (_) => setState(() => _index = i),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 4),
+          switch (eval) {
+            AsyncData() when attributes != null && attributes.isNotEmpty =>
+              Center(
+                child: RadarChart(
+                  color: palette.text,
+                  values: [for (final a in attributes) (a.name, a.value)],
+                ),
+              ),
+            AsyncData() => const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Text('El coach todavía no ha hecho esta evaluación.'),
+            ),
+            AsyncError() => const SizedBox.shrink(),
+            _ => const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          },
+          if (attributes != null && updated != null)
+            Center(
+              child: Text(
+                'Actualizada el ${GuatemalaTime.shortDate(updated)}',
+                style: const TextStyle(color: PpdColors.muted, fontSize: 12),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

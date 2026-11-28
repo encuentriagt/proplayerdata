@@ -15,3 +15,12 @@ final notificationsProvider = FutureProvider<NotificationsPage>((ref) async {
 final unreadNotificationsProvider = Provider<int>(
   (ref) => ref.watch(notificationsProvider).value?.unread ?? 0,
 );
+
+/// Lesión más reciente sin «Enterado»: la App abre la alerta sola.
+final pendingInjuryProvider = Provider<AppNotification?>((ref) {
+  final items = ref.watch(notificationsProvider).value?.items ?? const [];
+  for (final n in items) {
+    if (n.needsAck) return n;
+  }
+  return null;
+});

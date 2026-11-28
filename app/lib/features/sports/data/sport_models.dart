@@ -111,3 +111,44 @@ class ChildStats {
         limited: meta['limited'] == true,
       );
 }
+
+/// Un atributo del radar: actitud, velocidad, técnica, físico o táctica.
+class EvaluationAttribute {
+  const EvaluationAttribute({
+    required this.code,
+    required this.name,
+    required this.value,
+  });
+
+  final String code;
+  final String name;
+
+  /// 0 a 100.
+  final int value;
+}
+
+/// Evaluación del coach de un hijo en un deporte. `attributes` es null
+/// mientras el coach no la haya hecho.
+class CoachEvaluation {
+  const CoachEvaluation({this.attributes, this.updatedAt});
+
+  final List<EvaluationAttribute>? attributes;
+  final String? updatedAt;
+
+  factory CoachEvaluation.fromJson(Map<String, dynamic> json) {
+    final raw = json['attributes'];
+    return CoachEvaluation(
+      attributes: raw is List
+          ? [
+              for (final a in raw.whereType<Map>())
+                EvaluationAttribute(
+                  code: '${a['code'] ?? ''}',
+                  name: '${a['name'] ?? a['code'] ?? ''}',
+                  value: ((a['value'] as num?)?.toInt() ?? 0).clamp(0, 100),
+                ),
+            ]
+          : null,
+      updatedAt: json['updated_at'] as String?,
+    );
+  }
+}

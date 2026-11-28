@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/brand_colors.dart';
+import '../../../core/theme/typography.dart';
 import '../../../core/time/guatemala_time.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/message_banner.dart';
@@ -377,7 +378,17 @@ class _ChildData extends StatelessWidget {
               for (final s in d.stats!) StatBox(name: s.name, value: s.value),
             ],
           ),
-        ] else if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
+        ],
+        if (d.timeline.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Minuto a minuto',
+            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          for (final t in d.timeline) _TimelineRow(entry: t),
+        ],
+        if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
@@ -386,6 +397,53 @@ class _ChildData extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// «23'  Gol» con el color del tipo de jugada.
+class _TimelineRow extends StatelessWidget {
+  const _TimelineRow({required this.entry});
+
+  final TimelineEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = entry;
+    final (icon, color) = switch (t.type) {
+      'sub_in' => (Icons.arrow_upward, PpdColors.greenText),
+      'sub_out' => (Icons.arrow_downward, PpdColors.muted),
+      _ => (Icons.star_rounded, PpdColors.goldText),
+    };
+    final minute = t.minute == null ? '—' : "${t.minute}'";
+    return Semantics(
+      label: t.minute == null ? t.label : 'Minuto ${t.minute}: ${t.label}',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: PpdColors.hairline)),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 52,
+              child: Text(minute, style: PpdType.headline(26, color: color)),
+            ),
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                t.label,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

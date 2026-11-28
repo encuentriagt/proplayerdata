@@ -1,18 +1,19 @@
-import { useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Camera, Pencil, Trash2, UserPlus } from 'lucide-react'
 import { ApiError } from '../lib/api'
 import { fmt } from '../lib/dates'
 import { MAX_PHOTO_BYTES, PHOTO_TYPES, cropSquare } from '../lib/image'
 import { PLAYER_GENDER } from '../lib/labels'
 import { useOrg } from '../lib/org'
-import { usePcMutation, usePlayer } from '../lib/queries'
+import { useOrgSports, usePcMutation, usePlayer, useTeams } from '../lib/queries'
 import type { PlayerDetail } from '../lib/types'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { InviteLink } from '../components/InviteLink'
 import { Modal } from '../components/Modal'
 import { Alert, Avatar, Empty, ErrorAlert, Spinner, TextField, fieldError } from '../components/ui'
 import { PlayerFormDialog } from './PlayerForm'
+import { EvaluationTab, type SportOption } from './player/EvaluationTab'
 
 export function PlayerDetailPage() {
   const { id } = useParams()
@@ -23,11 +24,25 @@ export function PlayerDetailPage() {
   const [editing, setEditing] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'evaluacion' ? 'evaluacion' : 'datos'
+  const teams = useTeams()
+  const orgSports = useOrgSports()
 
   const remove = usePcMutation({
     method: 'DELETE', path: `players/${playerId}`, invalidate: [['players'], ['roster']],
     onSuccess: () => navigate(`/${slug}/jugadores`, { replace: true }),
   })
+
+  // Deportes del jugador (de sus equipos), para evaluarlo por deporte.
+  const sports = useMemo<SportOption[]>(() => {
+    const out = new Map<number, SportOption>()
+    for (const t of player.data?.teams ?? []) {
+      const s = teams.data?.find((x) => x.id === t.id)?.sport ?? orgSports.data?.find((x) => x.name === t.sport)
+      if (s) out.set(s.id, { id: s.id, code: s.code, name: s.name })
+    }
+    return [...out.values()]
+  }, [player.data, teams.data, orgSports.data])
 
   if (player.isLoading) return <Spinner />
   if (player.isError || !player.data) return <ErrorAlert error={player.error} />
@@ -52,6 +67,19 @@ export function PlayerDetailPage() {
         </div>
       </div>
 
+      <div role="tablist" aria-label="Secciones del jugador" className="mb-5 flex gap-6 border-b border-line">
+        {([['datos', 'Equipos y padres'], ['evaluacion', 'Evaluación']] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k}
+            onClick={() => setParams(k === 'datos' ? {} : { tab: k }, { replace: true })}
+            className={`-mb-px border-b-[3px] px-1 pb-3 text-[15px] ${tab === k ? 'border-org font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'evaluacion' ? (
+        teams.isLoading || orgSports.isLoading ? <Spinner /> : <EvaluationTab playerId={p.id} playerName={p.first_name} sports={sports} />
+      ) : (
       <div className="grid gap-6 lg:grid-cols-2">
         <section aria-labelledby="teams-h">
           <h2 id="teams-h" className="title mb-3 text-2xl">Equipos</h2>
@@ -92,6 +120,7 @@ export function PlayerDetailPage() {
           ) : <Empty>Aún no hay padres vinculados.</Empty>}
         </section>
       </div>
+      )}
 
       {editing && <PlayerFormDialog player={p} onClose={() => setEditing(false)} />}
       {inviting && <InviteGuardianDialog player={p} onClose={() => setInviting(false)} />}

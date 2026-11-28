@@ -4,7 +4,7 @@ import { ApiError, newIdempotencyKey, request, requestIdempotent, type RequestOp
 import { pcPath, useOrg } from './org'
 import type {
   EventDetail, EventType, Invitation, Position, StatType, Member, PcEvent, PlanGrant, PlanUsage, Player, PlayerDetail,
-  RosterEntry, Season, Sport, Team, TeamDetail, SeasonCycleInfo,
+  RosterEntry, Season, Sport, Team, TeamDetail, SeasonCycleInfo, Evaluation,
 } from './types'
 
 export interface Paged<T> { data: T[]; meta: { current_page: number; last_page: number; total: number } }
@@ -108,6 +108,15 @@ export function usePlayers(params: { team_id?: number; search?: string; page?: n
     queryFn: async () => (await request<Player[], Paged<Player>['meta']>(path('players'), { query: { ...params } })) as Paged<Player>,
     placeholderData: (prev) => prev,
     staleTime: 60_000,
+  })
+}
+
+export function useEvaluation(playerId: number, sportId: number | undefined) {
+  const { slug, path } = usePc()
+  return useQuery({
+    queryKey: [slug, 'evaluation', playerId, sportId],
+    queryFn: async () => (await request<Evaluation>(path(`players/${playerId}/evaluation`), { query: { sport_id: sportId } })).data,
+    enabled: !!sportId,
   })
 }
 

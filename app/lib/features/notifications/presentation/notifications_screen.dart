@@ -32,7 +32,8 @@ class NotificationsScreen extends ConsumerWidget {
     BuildContext context,
     AppNotification n,
   ) async {
-    if (!n.read) {
+    // La lesión se marca leída con «Enterado», dentro de la alerta.
+    if (!n.read && !n.isInjury) {
       // Marcar leído no debe impedir abrir el aviso.
       ref
           .read(notificationsRepositoryProvider)

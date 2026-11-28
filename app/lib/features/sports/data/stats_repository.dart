@@ -16,6 +16,16 @@ class StatsRepository {
     final meta = body is Map && body['meta'] is Map ? body['meta'] as Map : {};
     return ChildStats.fromJson(apiMap(body), meta);
   });
+
+  /// Evaluación del coach (radar 0–100) en un deporte.
+  Future<CoachEvaluation> evaluation(int childId, int sportId) =>
+      guardApi(() async {
+        final res = await _dio.get<Object?>(
+          'app/children/$childId/evaluation',
+          queryParameters: {'sport_id': sportId},
+        );
+        return CoachEvaluation.fromJson(apiMap(res.data));
+      });
 }
 
 final statsRepositoryProvider = Provider<StatsRepository>(

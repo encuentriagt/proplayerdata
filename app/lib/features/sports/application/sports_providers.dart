@@ -34,3 +34,8 @@ final sportEventsProvider = FutureProvider.family<CalendarPage, int?>((
 final childStatsProvider = FutureProvider.family<ChildStats, int>(
   (ref, childId) => ref.watch(statsRepositoryProvider).childStats(childId),
 );
+
+/// Evaluación del coach de un hijo en un deporte: `(hijo, deporte)`.
+final evaluationProvider = FutureProvider.family<CoachEvaluation, (int, int)>(
+  (ref, key) => ref.watch(statsRepositoryProvider).evaluation(key.$1, key.$2),
+);

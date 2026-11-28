@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 /// pruebas automáticas (donde una animación infinita nunca «se asienta»).
 bool continuousMotion(BuildContext context) {
   if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return false;
-  return !_inTests;
+  return !inTests;
 }
 
-final bool _inTests = Platform.environment.containsKey('FLUTTER_TEST');
+/// En las pruebas automáticas no se usan temporizadores que se repiten
+/// (vibración de la alerta, actualizar la bandeja cada minuto).
+final bool inTests = Platform.environment.containsKey('FLUTTER_TEST');

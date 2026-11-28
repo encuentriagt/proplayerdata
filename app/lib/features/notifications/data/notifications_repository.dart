@@ -14,12 +14,13 @@ class AppNotification {
     this.data = const {},
     this.read = false,
     this.createdAt,
+    this.ackedAt,
   });
 
   final int id;
 
   /// callup, trainings, event_changed, event_cancelled, attendance,
-  /// match_result, link_invitation (y más adelante `injury`).
+  /// match_result, injury (urgente) y link_invitation.
   final String kind;
   final String title;
   final String? body;
@@ -29,6 +30,9 @@ class AppNotification {
   final Map<String, String> data;
   final bool read;
   final String? createdAt;
+
+  /// Cuándo el padre marcó «Enterado» (solo avisos urgentes).
+  final String? ackedAt;
 
   String? get childName => data['child_name'];
   String? get organizationName => data['organization_name'];
@@ -41,10 +45,11 @@ class AppNotification {
       ?int.tryParse(s.trim()),
   ];
 
-  /// Lesión: aviso de asistencia con estado `injured` (o el tipo `injury`
-  /// cuando el backend lo agregue).
-  bool get isInjury =>
-      kind == 'injury' || (kind == 'attendance' && data['status'] == 'injured');
+  /// Lesión: aviso urgente (canal `emergencias`).
+  bool get isInjury => kind == 'injury';
+
+  /// Lesión que el padre todavía no confirmó: la alerta se repite.
+  bool get needsAck => isInjury && ackedAt == null;
 
   factory AppNotification.fromJson(Map<String, dynamic> json) {
     final raw = json['data'];
@@ -64,6 +69,7 @@ class AppNotification {
       },
       read: json['read'] == true,
       createdAt: json['created_at'] as String?,
+      ackedAt: json['acked_at'] as String?,
     );
   }
 }
@@ -95,6 +101,10 @@ class NotificationsRepository {
   Future<void> markRead([List<int>? ids]) => guardApi(
     () => _dio.post<Object?>('me/notifications/read', data: {'ids': ?ids}),
   );
+
+  /// «Enterado» de un aviso urgente: lo marca leído y confirmado.
+  Future<void> acknowledge(int id) =>
+      guardApi(() => _dio.post<Object?>('me/notifications/$id/ack'));
 }
 
 final notificationsRepositoryProvider = Provider<NotificationsRepository>(

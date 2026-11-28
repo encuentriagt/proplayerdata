@@ -244,7 +244,8 @@ class _Hero extends StatelessWidget {
   }
 }
 
-/// Marcador: equipo del hijo (oro) VS rival. 0 – 0 hasta que haya resultado.
+/// Equipo del hijo (oro) VS rival. No hay marcador en vivo: los números
+/// aparecen solo cuando se publica el resultado final.
 class _Scoreboard extends StatelessWidget {
   const _Scoreboard({required this.event});
 
@@ -252,6 +253,32 @@ class _Scoreboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final us = event.team?.name ?? event.teamName ?? '';
+    final them = event.opponentName ?? 'Rival';
+    final vs = Text(
+      'VS',
+      style: PpdType.headline(28, color: Colors.white.withValues(alpha: .6)),
+    );
+    if (event.scoreUs == null || event.scoreThem == null) {
+      Widget name(String text, Color color) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 130),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Text(
+              text.toUpperCase(),
+              style: PpdType.headline(46, color: color),
+            ),
+          ),
+        ),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [name(us, PpdColors.gold), vs, name(them, Colors.white)],
+      );
+    }
     Widget side(int score, String name, Color color) => SizedBox(
       width: 96,
       child: Column(
@@ -275,22 +302,9 @@ class _Scoreboard extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        side(
-          event.scoreUs ?? 0,
-          event.team?.name ?? event.teamName ?? '',
-          PpdColors.gold,
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 38),
-          child: Text(
-            'VS',
-            style: PpdType.headline(
-              28,
-              color: Colors.white.withValues(alpha: .6),
-            ),
-          ),
-        ),
-        side(event.scoreThem ?? 0, event.opponentName ?? 'Rival', Colors.white),
+        side(event.scoreUs!, us, PpdColors.gold),
+        Padding(padding: const EdgeInsets.only(top: 38), child: vs),
+        side(event.scoreThem!, them, Colors.white),
       ],
     );
   }

@@ -163,7 +163,10 @@ class _Hero extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: '$when $verb $who. ${e.heading}',
+      label: [
+        '$when $verb $who. ${e.heading}',
+        if (e.isLive) 'En vivo: ${e.live!.scoreUs} a ${e.live!.scoreThem}',
+      ].join('. '),
       excludeSemantics: true,
       child: InkWell(
         onTap: () => context.push('/eventos/${e.id}?hijos=$ids', extra: e),
@@ -198,7 +201,9 @@ class _Hero extends StatelessWidget {
                   ),
                 ),
               ),
-              if (start != null && !e.hasResult)
+              if (e.isLive)
+                const Positioned(top: 16, right: 20, child: LivePill())
+              else if (start != null && !e.hasResult)
                 Positioned(top: 16, right: 20, child: _Countdown(start: start)),
               if (e.isMatch)
                 Positioned(left: 20, top: 46, child: _Scoreboard(event: e)),
@@ -244,8 +249,8 @@ class _Hero extends StatelessWidget {
   }
 }
 
-/// Equipo del hijo (oro) VS rival. No hay marcador en vivo: los números
-/// aparecen solo cuando se publica el resultado final.
+/// Equipo del hijo (oro) VS rival. Los números aparecen cuando el coach
+/// notifica un gol (en vivo) o cuando se publica el resultado final.
 class _Scoreboard extends StatelessWidget {
   const _Scoreboard({required this.event});
 
@@ -259,7 +264,13 @@ class _Scoreboard extends StatelessWidget {
       'VS',
       style: PpdType.headline(28, color: Colors.white.withValues(alpha: .6)),
     );
-    if (event.scoreUs == null || event.scoreThem == null) {
+    final live = event.live;
+    final (scoreUs, scoreThem) = event.hasResult
+        ? (event.scoreUs!, event.scoreThem!)
+        : live != null
+        ? (live.scoreUs, live.scoreThem)
+        : (null, null);
+    if (scoreUs == null || scoreThem == null) {
       Widget name(String text, Color color) => ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 130),
         child: FittedBox(
@@ -302,9 +313,9 @@ class _Scoreboard extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        side(event.scoreUs!, us, PpdColors.gold),
+        side(scoreUs, us, PpdColors.gold),
         Padding(padding: const EdgeInsets.only(top: 38), child: vs),
-        side(event.scoreThem!, them, Colors.white),
+        side(scoreThem, them, Colors.white),
       ],
     );
   }

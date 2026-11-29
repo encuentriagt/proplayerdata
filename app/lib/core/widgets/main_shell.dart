@@ -1,20 +1,19 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/calendar/application/calendar_providers.dart';
 import '../../features/invitations/application/invitations_providers.dart';
 import '../../features/notifications/application/notifications_providers.dart';
 import '../../features/notifications/data/notifications_repository.dart';
 import '../theme/brand_colors.dart';
-import 'motion.dart';
 
 /// Pestañas principales: Inicio, Calendario, Deportes, Avisos y Atletas.
 /// La pestaña activa se marca con una barra dorada (versión 3).
 ///
-/// Además vigila la bandeja: al volver a la App y cada minuto la actualiza, y
-/// si hay una lesión sin «Enterado» abre la alerta sola.
+/// Además, al volver a la App actualiza la bandeja y los partidos (marcador
+/// en vivo) y, si hay una lesión sin «Enterado», abre la alerta sola. No
+/// consulta cada cierto tiempo: lo nuevo llega con el push o al abrir.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.shell});
 
@@ -26,8 +25,6 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell>
     with WidgetsBindingObserver {
-  Timer? _poll;
-
   /// Alerta abierta en este momento (para no abrirla dos veces).
   int? _showing;
 
@@ -35,12 +32,6 @@ class _MainShellState extends ConsumerState<MainShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!inTests) {
-      _poll = Timer.periodic(
-        const Duration(minutes: 1),
-        (_) => ref.invalidate(notificationsProvider),
-      );
-    }
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _maybeAlert(ref.read(pendingInjuryProvider)),
     );
@@ -49,14 +40,16 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _poll?.cancel();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      ref.invalidate(notificationsProvider);
+      ref
+        ..invalidate(notificationsProvider)
+        ..invalidate(upcomingEventsProvider)
+        ..invalidate(childEventProvider);
     }
   }
 

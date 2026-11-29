@@ -43,6 +43,10 @@ class NotificationsScreen extends ConsumerWidget {
     }
     if (n.isInjury) {
       context.push('/alerta', extra: n);
+    } else if (n.kind == 'report' &&
+        n.childIds.isNotEmpty &&
+        int.tryParse(n.data['report_id'] ?? '') != null) {
+      context.push('/reportes/${n.childIds.first}/${n.data['report_id']}');
     } else if (n.kind == 'link_invitation') {
       context.push('/invitaciones');
     } else if (n.eventId != null) {
@@ -230,6 +234,14 @@ class _KindIcon extends StatelessWidget {
         child: Icon(Icons.emoji_events_outlined, color: PpdColors.ink),
       ),
       'callup' => SportBadge(code: code),
+      'live_score' => const _Circle(
+        color: PpdColors.ink,
+        child: Icon(Icons.scoreboard_outlined, color: PpdColors.gold),
+      ),
+      'report' => const _Circle(
+        color: PpdColors.cyan,
+        child: Icon(Icons.picture_as_pdf_outlined, color: PpdColors.onInk),
+      ),
       'trainings' || 'event_changed' => const _Circle(
         color: PpdColors.cyan,
         child: Icon(Icons.event_repeat, color: PpdColors.onInk),

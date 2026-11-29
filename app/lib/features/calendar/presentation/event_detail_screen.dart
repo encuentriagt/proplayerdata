@@ -9,6 +9,7 @@ import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/message_banner.dart';
 import '../../../core/widgets/sport_icon.dart';
 import '../../../core/widgets/stat_box.dart';
+import '../../../core/widgets/v3.dart';
 import '../../children/application/children_providers.dart';
 import '../../children/data/children_models.dart';
 import '../../children/presentation/child_avatar.dart';
@@ -41,8 +42,18 @@ class EventDetailScreen extends ConsumerWidget {
         : ref.watch(
             childEventProvider((childId: childIds.first, eventId: eventId)),
           );
-    final event = preview ?? firstDetail?.value?.event;
     final detail = firstDetail?.value;
+    // El calendario trae más datos (deporte, colegio); el detalle, el
+    // marcador más reciente.
+    final fresh = detail?.event, cached = preview;
+    final event = cached == null || fresh == null
+        ? cached ?? fresh
+        : cached.copyWith(
+            live: fresh.live,
+            scoreUs: fresh.scoreUs ?? cached.scoreUs,
+            scoreThem: fresh.scoreThem ?? cached.scoreThem,
+            status: fresh.status,
+          );
     final showHero = event != null && event.isMatch && event.hasResult;
 
     return Scaffold(
@@ -172,7 +183,30 @@ class _Header extends StatelessWidget {
             ],
             if (e.hasResult && showScore) ...[
               const SizedBox(height: 12),
-              _Score(event: e, teamName: teamName),
+              _Score(
+                us: e.scoreUs!,
+                them: e.scoreThem!,
+                teamName: teamName,
+                opponent: e.opponentName,
+              ),
+            ] else if (e.isLive && !e.isCancelled) ...[
+              const SizedBox(height: 12),
+              const LivePill(dark: true),
+              const SizedBox(height: 8),
+              _Score(
+                us: e.live!.scoreUs,
+                them: e.live!.scoreThem,
+                teamName: teamName,
+                opponent: e.opponentName,
+              ),
+              if (e.live!.updatedAt != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Actualizado ${relativeTime(e.live!.updatedAt)}. '
+                  'El resultado final lo publica el coach.',
+                  style: text.bodySmall?.copyWith(color: PpdColors.muted),
+                ),
+              ],
             ] else if (e.isMatch && !e.isCancelled && !e.hasResult) ...[
               const SizedBox(height: 8),
               Text(
@@ -200,10 +234,17 @@ class _Header extends StatelessWidget {
 }
 
 class _Score extends StatelessWidget {
-  const _Score({required this.event, required this.teamName});
+  const _Score({
+    required this.us,
+    required this.them,
+    required this.teamName,
+    required this.opponent,
+  });
 
-  final CalendarEvent event;
+  final int us;
+  final int them;
   final String? teamName;
+  final String? opponent;
 
   @override
   Widget build(BuildContext context) {
@@ -226,9 +267,9 @@ class _Score extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('${event.scoreUs} – ${event.scoreThem}', style: style),
+            child: Text('$us – $them', style: style),
           ),
-          Expanded(child: Text(event.opponentName ?? 'Rival', maxLines: 2)),
+          Expanded(child: Text(opponent ?? 'Rival', maxLines: 2)),
         ],
       ),
     );

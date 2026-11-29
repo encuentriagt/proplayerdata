@@ -48,6 +48,20 @@ abstract class EventOrganization with _$EventOrganization {
       _$EventOrganizationFromJson(json);
 }
 
+/// Marcador en vivo: lo publica el coach con «Notificar» durante el
+/// partido. Solo goles; no hay minuto.
+@freezed
+abstract class LiveScore with _$LiveScore {
+  const factory LiveScore({
+    @Default(0) int scoreUs,
+    @Default(0) int scoreThem,
+    String? updatedAt,
+  }) = _LiveScore;
+
+  factory LiveScore.fromJson(Map<String, dynamic> json) =>
+      _$LiveScoreFromJson(json);
+}
+
 /// Evento publicado (partido, entreno u otro).
 @freezed
 abstract class CalendarEvent with _$CalendarEvent {
@@ -74,6 +88,9 @@ abstract class CalendarEvent with _$CalendarEvent {
     Sport? sport,
     EventOrganization? organization,
     @Default(<EventChild>[]) List<EventChild> children,
+
+    /// null antes del primer «Notificar» o cuando ya hay resultado final.
+    LiveScore? live,
   }) = _CalendarEvent;
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) =>
@@ -83,6 +100,9 @@ abstract class CalendarEvent with _$CalendarEvent {
   bool get isTraining => type == 'training';
   bool get isCancelled => status == 'cancelled';
   bool get hasResult => scoreUs != null && scoreThem != null;
+
+  /// En juego con marcador publicado por el coach.
+  bool get isLive => live != null && !hasResult;
 
   String get typeLabel => switch (type) {
     'match' => 'Partido',

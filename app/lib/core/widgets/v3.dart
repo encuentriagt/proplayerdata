@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/brand_colors.dart';
 import '../theme/typography.dart';
 import '../time/guatemala_time.dart';
+import 'motion.dart';
 
 /// Encabezado de pestaña: título grande en cursiva y acción opcional.
 class BigTitle extends StatelessWidget {
@@ -115,4 +116,76 @@ String relativeTime(String? iso, {DateTime? now}) {
   if (day == today) return 'hoy ${GuatemalaTime.time(when)}';
   if (day == today.subtract(const Duration(days: 1))) return 'ayer';
   return GuatemalaTime.shortDate(when);
+}
+
+/// «● EN VIVO»: el partido está en juego y el coach notificó el marcador.
+/// El punto late (si el teléfono permite animaciones).
+class LivePill extends StatefulWidget {
+  const LivePill({super.key, this.dark = false});
+
+  /// Sobre fondo claro (detalle del evento).
+  final bool dark;
+
+  @override
+  State<LivePill> createState() => _LivePillState();
+}
+
+class _LivePillState extends State<LivePill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (continuousMotion(context)) {
+      if (!_c.isAnimating) _c.repeat(reverse: true);
+    } else {
+      _c.stop();
+      _c.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.dark ? PpdColors.ink : Colors.white;
+    final fg = widget.dark ? Colors.white : PpdColors.ink;
+    return Semantics(
+      label: 'En vivo',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 5, 12, 5),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FadeTransition(
+              opacity: Tween(begin: .25, end: 1.0).animate(_c),
+              child: Container(
+                width: 9,
+                height: 9,
+                decoration: const BoxDecoration(
+                  color: PpdColors.gold,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Text('EN VIVO', style: PpdType.label(size: 12, color: fg)),
+          ],
+        ),
+      ),
+    );
+  }
 }

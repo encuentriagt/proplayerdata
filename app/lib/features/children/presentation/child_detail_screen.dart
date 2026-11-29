@@ -18,6 +18,7 @@ import '../application/children_providers.dart';
 import '../application/local_photos.dart';
 import '../data/children_models.dart';
 import '../data/children_repository.dart';
+import '../../reports/presentation/reports_section.dart';
 import 'child_avatar.dart';
 
 /// Ficha del hijo: colegio, deportes y equipos. Permite desvincularlo.
@@ -220,6 +221,7 @@ class _ChildDetailState extends ConsumerState<_ChildDetail> {
                   subtitle: const Text('Colegio o equipo'),
                 ),
               ),
+              ReportsSection(childId: child.id),
               const SizedBox(height: 16),
               Text(
                 'Deportes y equipos',

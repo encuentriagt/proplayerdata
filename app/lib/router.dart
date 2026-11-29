@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/widgets/main_shell.dart';
+import 'features/reports/presentation/report_viewer_screen.dart';
 import 'features/auth/application/session_controller.dart';
 import 'features/auth/presentation/change_password_screen.dart';
 import 'features/auth/presentation/forgot_password_screen.dart';
@@ -173,6 +174,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           preview: state.extra is CalendarEvent
               ? state.extra! as CalendarEvent
               : null,
+        ),
+      ),
+      GoRoute(
+        path: '/reportes/:child/:report',
+        builder: (_, state) => ReportViewerScreen(
+          childId: _intParam(state.pathParameters['child']),
+          reportId: _intParam(state.pathParameters['report']),
         ),
       ),
       GoRoute(

@@ -6,6 +6,9 @@ import 'package:app/features/calendar/presentation/result_hero.dart';
 import 'package:app/core/widgets/radar_chart.dart';
 import 'package:app/features/notifications/data/notifications_repository.dart';
 import 'package:app/features/sports/data/sport_models.dart';
+import 'package:app/features/reports/data/reports_repository.dart';
+import 'package:app/features/reports/presentation/reports_section.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,49 +93,71 @@ List<Map<String, dynamic>> _ackedInbox() => [
   _inbox.last,
 ];
 
-FakeApi _api({List<Map<String, dynamic>>? inbox}) => FakeApi((r) {
-  switch ((r.method, r.path)) {
-    case ('GET', 'auth/me'):
-      return FakeResponse(200, {'data': profileJson()});
-    case ('GET', 'app/children'):
-      return FakeResponse(200, {
-        'data': [_child()],
-      });
-    case ('GET', 'app/invitations'):
-      return const FakeResponse(200, {'data': []});
-    case ('GET', 'app/events'):
-      return FakeResponse(200, {
-        'data': [_match()],
-        'meta': {},
-      });
-    case ('GET', 'me/notifications'):
-      return FakeResponse(200, {
-        'data': inbox ?? _ackedInbox(),
-        'meta': {'unread': 0},
-      });
-    case ('POST', 'me/notifications/read'):
-    case ('POST', 'me/notifications/1/ack'):
-      return const FakeResponse(200, {'data': null});
-    case ('GET', 'app/children/21/evaluation'):
-      return const FakeResponse(200, {
-        'data': {
-          'sport_id': 1,
-          'attributes': [
-            {'code': 'attitude', 'name': 'Actitud', 'value': 90},
-            {'code': 'speed', 'name': 'Velocidad', 'value': 72},
-            {'code': 'technique', 'name': 'Técnica', 'value': 81},
-            {'code': 'physical', 'name': 'Físico', 'value': 65},
-            {'code': 'tactics', 'name': 'Táctica', 'value': 70},
-          ],
-          'updated_at': '2026-11-20T10:00:00-06:00',
-        },
-      });
-    default:
-      return const FakeResponse(200, {'data': []});
-  }
-});
+FakeApi _api({List<Map<String, dynamic>>? inbox, Map<String, dynamic>? live}) =>
+    FakeApi((r) {
+      switch ((r.method, r.path)) {
+        case ('GET', 'auth/me'):
+          return FakeResponse(200, {'data': profileJson()});
+        case ('GET', 'app/children'):
+          return FakeResponse(200, {
+            'data': [_child()],
+          });
+        case ('GET', 'app/invitations'):
+          return const FakeResponse(200, {'data': []});
+        case ('GET', 'app/events'):
+          return FakeResponse(200, {
+            'data': [
+              {..._match(), 'live': ?live},
+            ],
+            'meta': {},
+          });
+        case ('GET', 'me/notifications'):
+          return FakeResponse(200, {
+            'data': inbox ?? _ackedInbox(),
+            'meta': {'unread': 0},
+          });
+        case ('POST', 'me/notifications/read'):
+        case ('POST', 'me/notifications/1/ack'):
+          return const FakeResponse(200, {'data': null});
+        case ('GET', 'app/children/21/reports'):
+          return const FakeResponse(200, {
+            'data': [
+              {
+                'id': 7,
+                'type': 'weekly',
+                'title': 'Reporte semanal',
+                'period': {'start': '2026-11-16', 'end': '2026-11-22'},
+                'team': {
+                  'id': 3,
+                  'name': 'Sub-12',
+                  'sport': {'id': 1, 'code': 'soccer', 'name': 'Soccer'},
+                },
+                'size': 1258291,
+                'created_at': '2026-11-23T08:00:00-06:00',
+                'url': 'https://archivos.example/r7.pdf?firma=1',
+              },
+            ],
+          });
+        case ('GET', 'app/children/21/evaluation'):
+          return const FakeResponse(200, {
+            'data': {
+              'sport_id': 1,
+              'attributes': [
+                {'code': 'attitude', 'name': 'Actitud', 'value': 90},
+                {'code': 'speed', 'name': 'Velocidad', 'value': 72},
+                {'code': 'technique', 'name': 'Técnica', 'value': 81},
+                {'code': 'physical', 'name': 'Físico', 'value': 65},
+                {'code': 'tactics', 'name': 'Táctica', 'value': 70},
+              ],
+              'updated_at': '2026-11-20T10:00:00-06:00',
+            },
+          });
+        default:
+          return const FakeResponse(200, {'data': []});
+      }
+    });
 
-Future<void> _pump(WidgetTester tester, FakeApi api) async {
+Future<void> _pump(WidgetTester tester, FakeApi api, {PdfLoader? pdf}) async {
   FlutterSecureStorage.setMockInitialValues({
     'ppd.token': 'tok',
     'ppd.profile': jsonEncode(profileJson()),
@@ -144,6 +169,7 @@ Future<void> _pump(WidgetTester tester, FakeApi api) async {
         FakeGoogleAuth(isAvailable: false).providerOverride,
         FakePhotoStore().providerOverride,
         FakeLinkSource().providerOverride,
+        if (pdf != null) pdfLoaderProvider.overrideWithValue(pdf),
       ],
       child: const PpdApp(),
     ),
@@ -222,6 +248,26 @@ void main() {
     ]);
   });
 
+  test('marcador en vivo solo mientras no hay resultado final', () {
+    final live = CalendarEvent.fromJson({
+      ..._match(),
+      'live': {'score_us': 2, 'score_them': 1, 'updated_at': todayAt(23)},
+    });
+    expect(live.isLive, isTrue);
+    expect(live.live!.scoreUs, 2);
+    final done = live.copyWith(scoreUs: 3, scoreThem: 1);
+    expect(done.isLive, isFalse);
+    expect(CalendarEvent.fromJson(_match()).isLive, isFalse);
+  });
+
+  test('periodo y tamaño del reporte', () {
+    expect(periodLabel('2026-11-16', '2026-11-22'), '16–22 nov.');
+    expect(periodLabel('2026-10-28', '2026-11-03'), '28 oct.–3 nov.');
+    expect(periodLabel('2026-01-10', '2026-11-20'), 'ene.–nov. 2026');
+    expect(sizeLabel(1258291), '1,2 MB');
+    expect(sizeLabel(870000), '850 KB');
+  });
+
   test('evaluación sin hacer: atributos null', () {
     final e = CoachEvaluation.fromJson({'sport_id': 1, 'attributes': null});
     expect(e.attributes, isNull);
@@ -292,6 +338,68 @@ void main() {
     await tester.tap(find.text('Cerrar'));
     await tester.pumpAndSettle();
     expect(find.text('ANA SE LESIONÓ'), findsNothing);
+  });
+
+  testWidgets('inicio: marcador en vivo notificado por el coach', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _api(live: {'score_us': 2, 'score_them': 1, 'updated_at': todayAt(23)}),
+    );
+    expect(find.text('EN VIVO'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Tigres'), findsOneWidget);
+  });
+
+  testWidgets('perfil: reporte PDF; si el enlace venció se pide de nuevo', (
+    tester,
+  ) async {
+    final api = _api();
+    final urls = <String>[];
+    await _pump(
+      tester,
+      api,
+      pdf: (url) async {
+        urls.add(url);
+        if (urls.length == 1) {
+          throw DioException(
+            requestOptions: RequestOptions(path: url),
+            response: Response(
+              requestOptions: RequestOptions(path: url),
+              statusCode: 403,
+            ),
+          );
+        }
+        throw Exception('sin conexión');
+      },
+    );
+    await tester.tap(find.text('Atletas').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ana López').first);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Reporte semanal'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('REPORTES DEL COACH'), findsOneWidget);
+    expect(find.text('Semanal · 16–22 nov. · Sub-12 · 1,2 MB'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Reporte semanal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reporte semanal'));
+    await tester.pumpAndSettle();
+    expect(urls.length, 2);
+    expect(
+      api.requests.where((r) => r.path == 'app/children/21/reports').length,
+      greaterThanOrEqualTo(2),
+    );
+    expect(find.textContaining('No se pudo abrir el reporte'), findsOneWidget);
+    // Solo se ve: no hay botones de descargar ni compartir.
+    expect(find.byIcon(Icons.download), findsNothing);
+    expect(find.byIcon(Icons.share), findsNothing);
   });
 
   testWidgets('perfil: radar de la evaluación del coach', (tester) async {

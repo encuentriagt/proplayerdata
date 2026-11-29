@@ -4,7 +4,7 @@ import { ApiError, newIdempotencyKey, request, requestIdempotent, type RequestOp
 import { pcPath, useOrg } from './org'
 import type {
   EventDetail, EventType, Invitation, Position, StatType, Member, PcEvent, PlanGrant, PlanUsage, Player, PlayerDetail,
-  RosterEntry, Season, Sport, Team, TeamDetail, SeasonCycleInfo, Evaluation,
+  RosterEntry, Season, Sport, Team, TeamDetail, SeasonCycleInfo, Evaluation, PlayerReport,
 } from './types'
 
 export interface Paged<T> { data: T[]; meta: { current_page: number; last_page: number; total: number } }
@@ -127,6 +127,18 @@ export function usePlayer(id: number | undefined) {
     queryFn: async () => (await request<PlayerDetail>(path(`players/${id}`))).data,
     enabled: !!id,
     staleTime: 60_000,
+  })
+}
+
+export function usePlayerReports(id: number | undefined) {
+  const { slug, path } = usePc()
+  return useQuery({
+    queryKey: [slug, 'reports', id],
+    queryFn: async () => (await request<PlayerReport[]>(path(`players/${id}/reports`))).data,
+    enabled: !!id,
+    // La url firmada vence a los 15 min: volver a pedir la lista antes.
+    staleTime: 5 * 60_000,
+    refetchInterval: 10 * 60_000,
   })
 }
 

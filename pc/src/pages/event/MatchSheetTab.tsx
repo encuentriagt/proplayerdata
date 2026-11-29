@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Minus, Plus, Target, Trash2 } from 'lucide-react'
+import { BellRing, ChevronDown, Minus, Plus, Target, Trash2 } from 'lucide-react'
 import { useOrg } from '../../lib/org'
 import { usePcMutation, useRoster } from '../../lib/queries'
 import {
@@ -7,7 +7,7 @@ import {
   type LineupRow, type SheetState,
 } from '../../lib/matchSheet'
 import { fmt } from '../../lib/dates'
-import type { EventDetail, PcEvent, RosterEntry } from '../../lib/types'
+import type { EventDetail, LiveScore, PcEvent, RosterEntry } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
 
@@ -65,7 +65,12 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const isGk = (id: number) => isGoalkeeper(row(id).sport_position_id, sport.positions)
   const statsFor = (id: number) => (conceded && isGk(id) ? [...statTypes, conceded] : statTypes)
   const gkMissing = !!conceded && goalkeeperFor(state, sport.positions) === null
-  const plus = (id: number, code: string) => update((s) => tapPlus(s, id, code, allStatTypes))
+  // Último goleador marcado: es el que se anuncia al pulsar «Notificar».
+  const [lastScorer, setLastScorer] = useState<number | null>(null)
+  const plus = (id: number, code: string) => {
+    if ((allStatTypes.find((t) => t.code === code)?.scores ?? 0) > 0) setLastScorer(id)
+    update((s) => tapPlus(s, id, code, allStatTypes))
+  }
   const minus = (id: number, code: string) => update((s) => tapMinus(s, id, code, allStatTypes))
   const playing = players.filter((p) => state.lineup[p.id]?.played)
 
@@ -113,6 +118,10 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         </p>
         {gkMissing && state.score_them > 0 && (
           <p className="mt-1 text-center text-sm text-warn-ink">Marque quién jugó de Portero para sumarle los goles en contra.</p>
+        )}
+        {canNotifyLive(event) && (
+          <LiveNotify event={event} us={state.score_us} them={state.score_them}
+            scorer={lastScorer && state.lineup[lastScorer]?.played ? rosterById.get(lastScorer) ?? null : null} />
         )}
       </section>
 
@@ -346,6 +355,49 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
           <p className="font-semibold text-ink">Penales: {shootoutUs(state)}–{state.shootout.them}</p>
         )}
       </ConfirmDialog>
+    </div>
+  )
+}
+
+/** «Notificar» en vivo: solo partidos publicados, no cancelados y sin resultado final. */
+function canNotifyLive(e: EventDetail): boolean {
+  return e.type === 'match' && !e.is_draft && e.status !== 'cancelled' && !e.result_published_at
+}
+
+/** Botón «Notificar» junto al marcador: avisa a los padres de los convocados con el marcador actual. */
+function LiveNotify({ event, us, them, scorer }: { event: EventDetail; us: number; them: number; scorer: RosterEntry | null }) {
+  const [sent, setSent] = useState<{ live: LiveScore; changed: boolean } | null>(null)
+  const live = sent?.live ?? event.live ?? null
+  const dUs = us - (live?.score_us ?? 0)
+  const dThem = them - (live?.score_them ?? 0)
+  const side: 'us' | 'them' = dUs > 0 ? 'us' : dThem > 0 ? 'them' : dUs !== 0 ? 'us' : 'them'
+  const same = dUs === 0 && dThem === 0 && (!!live || (us === 0 && them === 0))
+  const scorerId = side === 'us' && dUs > 0 ? scorer?.id ?? null : null
+  const team = event.team_name || 'Nosotros'
+  const rival = event.opponent_name || 'Rival'
+  const headline = side === 'us'
+    ? (dUs > 0 ? (scorerId ? `¡Gol de ${scorer!.first_name}!` : `¡Gol de ${team}!`) : 'Marcador corregido')
+    : (dThem > 0 ? `Gol de ${rival}.` : 'Marcador corregido')
+
+  const notify = usePcMutation<void, { live: LiveScore; notified: number | boolean; changed: boolean }>({
+    method: 'POST', path: `events/${event.id}/live-score`, idempotent: true,
+    body: () => ({ score_us: us, score_them: them, side, ...(scorerId ? { scorer_player_id: scorerId } : {}) }),
+    invalidate: [['event', event.id], ['events']],
+    onSuccess: (r) => setSent({ live: r.live, changed: r.changed }),
+  })
+
+  return (
+    <div className="mt-4 flex flex-col items-center gap-2 border-t border-line pt-4">
+      <button type="button" className="btn-primary" disabled={same || notify.isPending} onClick={() => notify.mutate()}>
+        <BellRing className="size-5" aria-hidden /> {notify.isPending ? 'Notificando…' : 'Notificar'}
+      </button>
+      <p className="text-center text-sm text-muted" aria-live="polite">
+        {same
+          ? (live ? <>Notificado a las <strong className="text-ink">{fmt(live.updated_at, 'HH:mm')}</strong> · {live.score_us} – {live.score_them}</> : 'Use «Notificar» cuando haya un gol para avisar a los padres de los convocados.')
+          : <>Se avisará a los padres de los convocados: <strong className="text-ink">{headline}</strong> {team} {us} – {them} {rival}</>}
+      </p>
+      {sent && !sent.changed && same && <p className="text-center text-xs text-muted">Ese marcador ya se había notificado; no se reenvió.</p>}
+      <ErrorAlert error={notify.error} />
     </div>
   )
 }

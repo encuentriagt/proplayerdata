@@ -37,7 +37,7 @@ Usted trabaja **solo en la carpeta `app/`**. No toque `api/`, `pc/`, `web/`, `do
 - Estado: **Riverpod**. Navegación: **go_router**. HTTP: **dio** (con interceptores). Modelos: `freezed` + `json_serializable`.
 - Sesión: **flutter_secure_storage** (Keychain / Keystore). Nunca `SharedPreferences` para el token.
 - Google y Apple: **google_sign_in** (con `serverClientId` = el *web client ID* del proyecto) y **sign_in_with_apple** (con `nonce`; envíe el nombre la primera vez). La App manda el `id_token` a `POST /app/auth/social`; nunca guarda llaves.
-- Push: **firebase_messaging** + **flutter_local_notifications** (canal Android `general`; más adelante `emergencias`).
+- Push: **firebase_messaging** + **flutter_local_notifications** (canales Android `general` y `emergencias`).
 - Fechas: `intl` con locale **`es`** y zona **America/Guatemala** (la API manda ISO 8601 con zona).
 - Imágenes: `cached_network_image` **solo para logos y escudos** (públicos). Las fotos de jugadores **no se cachean en disco** (URL firmada de 15 min).
 - Pruebas: `flutter_test` (unidades y widgets) y al menos una prueba del flujo principal con la API simulada.
@@ -100,7 +100,11 @@ Al cambiar de hijo o volver a la App, refresque. Sin conexión: muestre lo últi
 | `match_result` | Se publicó el resultado | Detalle del evento |
 
 - Con la App abierta, muestre el aviso dentro de la App y actualice la bandeja.
-- **Emergencias (después)**: tendrá canal propio con sonido insistente y pantalla completa. Deje la estructura preparada (canal y manejo de `kind`), sin implementarla todavía.
+- **Canales Android** (créelos al iniciar la App, antes del primer aviso): `general` (importancia alta, sonido normal) y `emergencias` (importancia máxima, sonido propio, vibración; lo usa `injury`, que se repite cada minuto hasta «Enterado» → `POST /me/notifications/{notification_id}/ack`).
+- Cada push trae `notification_id`: úselo para marcar leído/enterado y para no mostrar dos veces el mismo aviso (en primer plano FCM no pinta la notificación: píntela usted con flutter_local_notifications usando el mismo canal).
+- Al tocar el aviso (app cerrada `getInitialMessage`, en segundo plano `onMessageOpenedApp`, local `onDidReceiveNotificationResponse`): navegue según `kind` con la tabla de arriba.
+- Firebase: el archivo **cliente** `android/app/google-services.json` (proyecto de ProPlayer Data, paquete `com.ppdguate.app`) **sí** va en el repo; la llave de servidor **nunca**. El dueño se lo pasa.
+- Prueba: con una cuenta de padre que ya entró a la App y aceptó avisos, el agente de API corre el workflow «Configurar push (Firebase)» (acción `probar`) y debe llegar «Prueba de ProPlayer Data» con `kind = test`.
 
 ---
 

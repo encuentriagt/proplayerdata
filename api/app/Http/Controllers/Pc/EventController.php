@@ -162,6 +162,37 @@ class EventController extends Controller
     }
 
     /**
+     * Marcador en vivo: el coach lo envía al pulsar "Notificar". Guarda el marcador y la hora y avisa a los
+     * padres de los convocados. El mismo marcador otra vez no reenvía nada. Termina al publicar el resultado.
+     */
+    public function liveScore(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
+    {
+        $access->authorize($access->canWorkOnTeam($event->team));
+        $data = $request->validate([
+            'score_us' => ['required', 'integer', 'min:0', 'max:99'],
+            'score_them' => ['required', 'integer', 'min:0', 'max:99'],
+            'side' => ['required', Rule::in(['us', 'them'])],
+            'scorer_player_id' => ['nullable', 'integer'],
+        ]);
+        if ($event->type !== 'match' || $event->isDraft() || $event->status === 'cancelled' || $event->result_published_at) {
+            return ApiError::response('live_not_allowed', 'El marcador en vivo es solo para partidos publicados, no cancelados y sin resultado final.', 422);
+        }
+        $scorer = $data['side'] === 'us' ? ($data['scorer_player_id'] ?? null) : null;
+        if ($scorer && ! TeamPlayer::where('team_id', $event->team_id)->where('player_id', $scorer)->exists()) {
+            return ApiError::response('validation_failed', 'El goleador no es del equipo.', 422, ['fields' => ['scorer_player_id' => ['No es del equipo.']]]);
+        }
+        $same = $event->live_updated_at && $event->live_score_us === (int) $data['score_us'] && $event->live_score_them === (int) $data['score_them'];
+        $notified = 0;
+        if (! $same) {
+            $event->update(['live_score_us' => $data['score_us'], 'live_score_them' => $data['score_them'], 'live_updated_at' => now()]);
+            $notified = $this->notifier->liveScore($event, $data['side'], $scorer ? (int) $scorer : null);
+            Audit::log('event.live_score', $event, ['score' => $data['score_us'].'-'.$data['score_them']], $organization->id);
+        }
+
+        return response()->json(['data' => ['live' => $event->fresh()->livePayload(), 'notified' => $notified, 'changed' => ! $same]]);
+    }
+
+    /**
      * Entrenos recurrentes: crea todos (publicados) en una transacción con un series_id común.
      * Con notify, un solo aviso por padre de los convocados para toda la serie.
      */

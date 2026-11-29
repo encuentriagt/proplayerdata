@@ -159,6 +159,19 @@ class ChildController extends Controller
         return response()->json(['data' => $out, 'meta' => ['history_limited' => $limited]]);
     }
 
+    /** Reportes PDF del hijo (más recientes primero). url: enlace firmado de 15 min, solo para ver. */
+    public function reports(Request $request, Player $player): JsonResponse
+    {
+        $this->authorizeChild($request, $player);
+        $data = $request->validate(['type' => ['nullable', Rule::in(['weekly', 'season'])], 'sport_id' => ['nullable', 'integer']]);
+        $list = \App\Models\PlayerReport::where('player_id', $player->id)
+            ->when($data['type'] ?? null, fn ($q, $t) => $q->where('type', $t))
+            ->when($data['sport_id'] ?? null, fn ($q, $s) => $q->whereHas('team', fn ($t) => $t->where('sport_id', $s)))
+            ->orderByDesc('period_end')->orderByDesc('id')->limit(100)->get();
+
+        return response()->json(['data' => $list->map->payload()->values()]);
+    }
+
     /** Evaluación del coach (radar 0–100) del hijo en un deporte. Sin evaluación: attributes null. */
     public function evaluation(Request $request, Player $player): JsonResponse
     {

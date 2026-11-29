@@ -71,6 +71,7 @@ Route::prefix('app/auth')->group(function () {
 // Archivos privados: solo con URL firmada y vigente (sin sesión).
 Route::prefix('files')->middleware(['signed', 'throttle:public'])->group(function () {
     Route::get('players/{player}/photo', PlayerPhotoController::class)->name('files.player-photo');
+    Route::get('reports/{report}', \App\Http\Controllers\Files\ReportFileController::class)->name('files.report');
 });
 
 Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function () {
@@ -96,6 +97,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::get('children', [ChildController::class, 'index']);
         Route::get('events', [ChildController::class, 'calendar']);
         Route::get('children/{player}/evaluation', [ChildController::class, 'evaluation']);
+        Route::get('children/{player}/reports', [ChildController::class, 'reports']);
         Route::get('children/{player}/events', [ChildController::class, 'events']);
         Route::get('children/{player}/events/{eventId}', [ChildController::class, 'event'])->whereNumber('eventId');
         Route::post('children/{player}/events/{eventId}/callup-response', [ChildController::class, 'respondCallup'])->whereNumber('eventId')->middleware('idempotent');
@@ -137,6 +139,10 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::get('players', [PlayerController::class, 'index']);
         Route::post('players', [PlayerController::class, 'store'])->middleware('idempotent');
         Route::get('players/{player}', [PlayerController::class, 'show']);
+        Route::get('players/{player}/reports', [\App\Http\Controllers\Pc\ReportController::class, 'index']);
+        Route::post('players/{player}/reports', [\App\Http\Controllers\Pc\ReportController::class, 'storeForPlayer'])->middleware(['idempotent', 'throttle:invites']);
+        Route::post('teams/{team}/reports', [\App\Http\Controllers\Pc\ReportController::class, 'storeForTeam'])->middleware(['idempotent', 'throttle:invites']);
+        Route::delete('reports/{id}', [\App\Http\Controllers\Pc\ReportController::class, 'destroy'])->whereNumber('id');
         Route::get('players/{player}/evaluation', [\App\Http\Controllers\Pc\EvaluationController::class, 'show']);
         Route::put('players/{player}/evaluation', [\App\Http\Controllers\Pc\EvaluationController::class, 'update'])->middleware('idempotent');
         Route::patch('players/{player}', [PlayerController::class, 'update']);
@@ -148,6 +154,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::get('events/{event}', [EventController::class, 'show']);
         Route::patch('events/{event}', [EventController::class, 'update']);
         Route::delete('events/{event}', [EventController::class, 'destroy']);
+        Route::post('events/{event}/live-score', [EventController::class, 'liveScore'])->middleware(['idempotent', 'throttle:api']);
         Route::post('events/series', [EventController::class, 'series'])->middleware(['idempotent', 'throttle:invites']);
         Route::post('events/{event}/publish', [EventController::class, 'publish'])->middleware('idempotent');
         Route::put('events/{event}/callups', [EventController::class, 'callups'])->middleware('idempotent');

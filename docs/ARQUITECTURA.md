@@ -247,7 +247,7 @@ Repositorio `encuentriagt/proplayerdata` (monorepo): `web/`, `api/`, `pc/`, `adm
 
 **Temporadas: ciclo y avance** (decisión del dueño, 2026-11-26): si empieza y termina en el mismo año es **ciclo guatemalteco**; si empieza en un año y termina en el siguiente, **ciclo americano**. La API lo calcula de las fechas y también el porcentaje de avance (barra en la PC).
 
-**Decisiones del dueño (2026-11-27):** sin marcador en vivo (solo resultado final); nombres de deportes en inglés en todo (PC y App); **evaluación del coach** (radar 0–100: actitud, velocidad, técnica, físico, táctica) por jugador y deporte; logros tipo videojuego: no por ahora. **Lesión**: aviso urgente siempre (canal `emergencias`), la App lo repite cada minuto hasta «Enterado» (sin tareas programadas en el servidor).
+**Decisiones del dueño (2026-11-27):** marcador en vivo **solo cuando el coach pulsa «Notificar»** (cambio del dueño 2026-11-28; sin consultas automáticas ni tareas programadas); reportes PDF por jugador o equipo; cuenta demo de revisión con `php artisan ppd:store-demo --send-to=` (workflow «Cuenta demo para tiendas», credenciales solo por correo); nombres de deportes en inglés en todo (PC y App); **evaluación del coach** (radar 0–100: actitud, velocidad, técnica, físico, táctica) por jugador y deporte; logros tipo videojuego: no por ahora. **Lesión**: aviso urgente siempre (canal `emergencias`), la App lo repite cada minuto hasta «Enterado» (sin tareas programadas en el servidor).
 
 ## 13. Módulo de emergencia (se construye después; el diseño lo contempla desde ya)
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,9 @@ import '../../features/calendar/application/calendar_providers.dart';
 import '../../features/invitations/application/invitations_providers.dart';
 import '../../features/notifications/application/notifications_providers.dart';
 import '../../features/notifications/data/notifications_repository.dart';
+import '../../features/reports/application/reports_providers.dart';
+import '../push/push_routes.dart';
+import '../push/push_service.dart';
 import '../theme/brand_colors.dart';
 
 /// Pestañas principales: Inicio, Calendario, Deportes, Avisos y Atletas.
@@ -14,6 +19,9 @@ import '../theme/brand_colors.dart';
 /// Además, al volver a la App actualiza la bandeja y los partidos (marcador
 /// en vivo) y, si hay una lesión sin «Enterado», abre la alerta sola. No
 /// consulta cada cierto tiempo: lo nuevo llega con el push o al abrir.
+///
+/// Push: registra el teléfono, pide el permiso (con pantalla previa), abre lo
+/// que el padre tocó y refresca la bandeja cuando llega un aviso.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.shell});
 
@@ -27,20 +35,91 @@ class _MainShellState extends ConsumerState<MainShell>
     with WidgetsBindingObserver {
   /// Alerta abierta en este momento (para no abrirla dos veces).
   int? _showing;
+  final _subs = <StreamSubscription<Object?>>[];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _maybeAlert(ref.read(pendingInjuryProvider)),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeAlert(ref.read(pendingInjuryProvider));
+      _startPush();
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    for (final s in _subs) {
+      s.cancel();
+    }
     super.dispose();
+  }
+
+  Future<void> _startPush() async {
+    final push = ref.read(pushServiceProvider);
+    final repo = ref.read(notificationsRepositoryProvider);
+    Future<void> register(String token) =>
+        repo.registerDevice(token).catchError((_) {});
+    _subs
+      ..add(push.tokenRefresh.listen(register))
+      ..add(push.received.listen(_onReceived))
+      ..add(push.opened.listen(_openPush));
+    final token = await push.token();
+    if (token != null) await register(token);
+    final launch = await push.takeLaunchMessage();
+    if (!mounted) return;
+    if (launch != null) {
+      _openPush(launch);
+    } else if (await push.shouldAskPermission() && mounted) {
+      unawaited(context.push('/permiso-avisos'));
+    }
+  }
+
+  /// Llegó un aviso con la App abierta (ya se pintó en el teléfono).
+  void _onReceived(PushMessage m) {
+    ref.invalidate(notificationsProvider);
+    switch (m.kind) {
+      case 'live_score' ||
+          'match_result' ||
+          'event_changed' ||
+          'event_cancelled' ||
+          'callup' ||
+          'attendance':
+        ref
+          ..invalidate(upcomingEventsProvider)
+          ..invalidate(childEventProvider);
+      case 'report':
+        ref.invalidate(reportsProvider);
+      case 'link_invitation':
+        ref.invalidate(invitationsProvider);
+    }
+  }
+
+  /// El padre tocó un aviso: abrir lo que corresponde según `kind`.
+  void _openPush(PushMessage m) {
+    if (!mounted || m.kind == 'test') return;
+    final n = notificationFromPush(m.data, title: m.title, body: m.body);
+    if (m.kind == 'injury') {
+      _maybeAlert(n);
+      return;
+    }
+    if (n.id > 0) {
+      _markRead(n.id);
+    }
+    final route = pushRoute(m.data);
+    if (route == null) return;
+    // Las pestañas se abren con go; lo demás encima de la pestaña actual.
+    const tabs = ['/', '/calendario', '/deportes', '/avisos', '/hijos'];
+    tabs.contains(route) ? context.go(route) : context.push(route);
+  }
+
+  void _markRead(int id) {
+    ref
+        .read(notificationsRepositoryProvider)
+        .markRead([id])
+        .then((_) => ref.invalidate(notificationsProvider))
+        .catchError((_) {});
   }
 
   @override
@@ -62,6 +141,13 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   Widget build(BuildContext context) {
     ref.listen(pendingInjuryProvider, (_, n) => _maybeAlert(n));
+    // Lesiones ya confirmadas (aquí o en otro teléfono): dejar de repetir.
+    ref.listen(notificationsProvider, (_, page) {
+      final push = ref.read(pushServiceProvider);
+      for (final n in page.value?.items ?? const <AppNotification>[]) {
+        if (n.isInjury && n.ackedAt != null) push.stopInjuryRepeat(n.id);
+      }
+    });
     final shell = widget.shell;
     final pending = ref.watch(invitationsProvider).value?.length ?? 0;
     final unread = ref.watch(unreadNotificationsProvider);

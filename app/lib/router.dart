@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/widgets/main_shell.dart';
+import 'features/notifications/presentation/push_permission_screen.dart';
 import 'features/reports/presentation/report_viewer_screen.dart';
 import 'features/auth/application/session_controller.dart';
 import 'features/auth/presentation/change_password_screen.dart';
@@ -182,6 +183,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           childId: _intParam(state.pathParameters['child']),
           reportId: _intParam(state.pathParameters['report']),
         ),
+      ),
+      GoRoute(
+        path: '/permiso-avisos',
+        builder: (_, _) => const PushPermissionScreen(),
       ),
       GoRoute(
         path: Routes.alert,

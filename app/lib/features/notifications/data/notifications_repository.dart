@@ -102,6 +102,19 @@ class NotificationsRepository {
     () => _dio.post<Object?>('me/notifications/read', data: {'ids': ?ids}),
   );
 
+  /// Registra el teléfono para recibir push (al entrar y si cambia el token).
+  Future<void> registerDevice(String token) => guardApi(
+    () => _dio.post<Object?>(
+      'me/devices',
+      data: {'token': token, 'platform': 'android'},
+    ),
+  );
+
+  /// Deja de enviar push a este teléfono (al cerrar sesión).
+  Future<void> unregisterDevice(String token) => guardApi(
+    () => _dio.delete<Object?>('me/devices', data: {'token': token}),
+  );
+
   /// «Enterado» de un aviso urgente: lo marca leído y confirmado.
   Future<void> acknowledge(int id) =>
       guardApi(() => _dio.post<Object?>('me/notifications/$id/ack'));

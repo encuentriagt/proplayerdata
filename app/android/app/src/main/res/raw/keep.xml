@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Que la compilación de tienda no quite el sonido ni el ícono de los avisos. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/emergencia,@drawable/ic_stat_ppd" />

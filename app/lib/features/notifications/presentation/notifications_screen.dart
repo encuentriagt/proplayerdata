@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,9 +12,64 @@ import '../../../core/widgets/v3.dart';
 import '../application/notifications_providers.dart';
 import '../data/notifications_repository.dart';
 
-/// Pestaña Avisos: bandeja de todos los hijos y colegios.
-class NotificationsScreen extends ConsumerWidget {
+/// Pestaña Avisos: bandeja de todos los hijos y colegios. Cada aviso se borra
+/// deslizándolo a la izquierda (pide confirmación).
+class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
+
+  @override
+  ConsumerState<NotificationsScreen> createState() =>
+      _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
+  /// Avisos ya borrados (se ocultan mientras la bandeja se actualiza).
+  final _removed = <int>{};
+
+  Future<bool> _confirmDelete(AppNotification n) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Borrar este aviso?'),
+        content: Text(n.title),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: PpdColors.error),
+            child: const Text('Borrar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return false;
+    try {
+      await ref.read(notificationsRepositoryProvider).delete(n.id);
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo borrar el aviso. ${e.message}')),
+        );
+      }
+      return false;
+    }
+    return true;
+  }
+
+  void _removedNow(AppNotification n) {
+    setState(() => _removed.add(n.id));
+    ref.invalidate(notificationsProvider);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Aviso borrado')));
+  }
+
+  /// Para lectores de pantalla (no pueden deslizar).
+  Future<void> _deleteFromAction(AppNotification n) async {
+    if (await _confirmDelete(n) && mounted) _removedNow(n);
+  }
 
   Future<void> _markAll(WidgetRef ref, BuildContext context) async {
     try {
@@ -56,7 +112,7 @@ class NotificationsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final inbox = ref.watch(notificationsProvider);
     final unread = ref.watch(unreadNotificationsProvider);
     return Scaffold(
@@ -88,10 +144,33 @@ class NotificationsScreen extends ConsumerWidget {
                 ],
                 AsyncData(:final value) => [
                   for (final n in value.items)
-                    _NotificationTile(
-                      notification: n,
-                      onTap: () => _open(ref, context, n),
-                    ),
+                    if (!_removed.contains(n.id))
+                      // Una lesión sin «Enterado» no se borra: primero se
+                      // confirma en la alerta.
+                      n.needsAck
+                          ? _NotificationTile(
+                              notification: n,
+                              onTap: () => _open(ref, context, n),
+                            )
+                          : Dismissible(
+                              key: ValueKey('aviso-${n.id}'),
+                              direction: DismissDirection.endToStart,
+                              confirmDismiss: (_) => _confirmDelete(n),
+                              onDismissed: (_) => _removedNow(n),
+                              background: const _DeleteBackground(),
+                              child: Semantics(
+                                customSemanticsActions: {
+                                  const CustomSemanticsAction(
+                                    label: 'Borrar aviso',
+                                  ): () =>
+                                      _deleteFromAction(n),
+                                },
+                                child: _NotificationTile(
+                                  notification: n,
+                                  onTap: () => _open(ref, context, n),
+                                ),
+                              ),
+                            ),
                   const Divider(height: 1),
                 ],
                 AsyncError(:final error) => [
@@ -116,6 +195,29 @@ class NotificationsScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Fondo rojo con «Borrar» que aparece al deslizar el aviso.
+class _DeleteBackground extends StatelessWidget {
+  const _DeleteBackground();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    color: PpdColors.error,
+    alignment: Alignment.centerRight,
+    padding: const EdgeInsets.symmetric(horizontal: 24),
+    child: const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.delete_outline, color: Colors.white),
+        SizedBox(width: 8),
+        Text(
+          'Borrar',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+      ],
+    ),
+  );
 }
 
 class _NotificationTile extends StatelessWidget {

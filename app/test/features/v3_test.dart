@@ -93,69 +93,79 @@ List<Map<String, dynamic>> _ackedInbox() => [
   _inbox.last,
 ];
 
-FakeApi _api({List<Map<String, dynamic>>? inbox, Map<String, dynamic>? live}) =>
-    FakeApi((r) {
-      switch ((r.method, r.path)) {
-        case ('GET', 'auth/me'):
-          return FakeResponse(200, {'data': profileJson()});
-        case ('GET', 'app/children'):
-          return FakeResponse(200, {
-            'data': [_child()],
-          });
-        case ('GET', 'app/invitations'):
-          return const FakeResponse(200, {'data': []});
-        case ('GET', 'app/events'):
-          return FakeResponse(200, {
-            'data': [
-              {..._match(), 'live': ?live},
-            ],
-            'meta': {},
-          });
-        case ('GET', 'me/notifications'):
-          return FakeResponse(200, {
-            'data': inbox ?? _ackedInbox(),
-            'meta': {'unread': 0},
-          });
-        case ('POST', 'me/notifications/read'):
-        case ('POST', 'me/notifications/1/ack'):
-          return const FakeResponse(200, {'data': null});
-        case ('GET', 'app/children/21/reports'):
-          return const FakeResponse(200, {
-            'data': [
-              {
-                'id': 7,
-                'type': 'weekly',
-                'title': 'Reporte semanal',
-                'period': {'start': '2026-11-16', 'end': '2026-11-22'},
-                'team': {
-                  'id': 3,
-                  'name': 'Sub-12',
-                  'sport': {'id': 1, 'code': 'soccer', 'name': 'Soccer'},
-                },
-                'size': 1258291,
-                'created_at': '2026-11-23T08:00:00-06:00',
-                'url': 'https://archivos.example/r7.pdf?firma=1',
-              },
-            ],
-          });
-        case ('GET', 'app/children/21/evaluation'):
-          return const FakeResponse(200, {
-            'data': {
-              'sport_id': 1,
-              'attributes': [
-                {'code': 'attitude', 'name': 'Actitud', 'value': 90},
-                {'code': 'speed', 'name': 'Velocidad', 'value': 72},
-                {'code': 'technique', 'name': 'Técnica', 'value': 81},
-                {'code': 'physical', 'name': 'Físico', 'value': 65},
-                {'code': 'tactics', 'name': 'Táctica', 'value': 70},
-              ],
-              'updated_at': '2026-11-20T10:00:00-06:00',
+FakeApi _api({
+  List<Map<String, dynamic>>? inbox,
+  Map<String, dynamic>? live,
+  int deleteStatus = 200,
+}) => FakeApi((r) {
+  switch ((r.method, r.path)) {
+    case ('GET', 'auth/me'):
+      return FakeResponse(200, {'data': profileJson()});
+    case ('GET', 'app/children'):
+      return FakeResponse(200, {
+        'data': [_child()],
+      });
+    case ('GET', 'app/invitations'):
+      return const FakeResponse(200, {'data': []});
+    case ('GET', 'app/events'):
+      return FakeResponse(200, {
+        'data': [
+          {..._match(), 'live': ?live},
+        ],
+        'meta': {},
+      });
+    case ('GET', 'me/notifications'):
+      return FakeResponse(200, {
+        'data': inbox ?? _ackedInbox(),
+        'meta': {'unread': 0},
+      });
+    case ('DELETE', 'me/notifications/2'):
+      return FakeResponse(
+        deleteStatus,
+        deleteStatus == 200
+            ? {'data': null}
+            : apiError('server_error', 'Intente de nuevo.'),
+      );
+    case ('POST', 'me/notifications/read'):
+    case ('POST', 'me/notifications/1/ack'):
+      return const FakeResponse(200, {'data': null});
+    case ('GET', 'app/children/21/reports'):
+      return const FakeResponse(200, {
+        'data': [
+          {
+            'id': 7,
+            'type': 'weekly',
+            'title': 'Reporte semanal',
+            'period': {'start': '2026-11-16', 'end': '2026-11-22'},
+            'team': {
+              'id': 3,
+              'name': 'Sub-12',
+              'sport': {'id': 1, 'code': 'soccer', 'name': 'Soccer'},
             },
-          });
-        default:
-          return const FakeResponse(200, {'data': []});
-      }
-    });
+            'size': 1258291,
+            'created_at': '2026-11-23T08:00:00-06:00',
+            'url': 'https://archivos.example/r7.pdf?firma=1',
+          },
+        ],
+      });
+    case ('GET', 'app/children/21/evaluation'):
+      return const FakeResponse(200, {
+        'data': {
+          'sport_id': 1,
+          'attributes': [
+            {'code': 'attitude', 'name': 'Actitud', 'value': 90},
+            {'code': 'speed', 'name': 'Velocidad', 'value': 72},
+            {'code': 'technique', 'name': 'Técnica', 'value': 81},
+            {'code': 'physical', 'name': 'Físico', 'value': 65},
+            {'code': 'tactics', 'name': 'Táctica', 'value': 70},
+          ],
+          'updated_at': '2026-11-20T10:00:00-06:00',
+        },
+      });
+    default:
+      return const FakeResponse(200, {'data': []});
+  }
+});
 
 Future<void> _pump(WidgetTester tester, FakeApi api, {PdfLoader? pdf}) async {
   FlutterSecureStorage.setMockInitialValues({
@@ -400,6 +410,51 @@ void main() {
     // Solo se ve: no hay botones de descargar ni compartir.
     expect(find.byIcon(Icons.download), findsNothing);
     expect(find.byIcon(Icons.share), findsNothing);
+  });
+
+  testWidgets('avisos: se borran deslizando y piden confirmación', (
+    tester,
+  ) async {
+    final api = _api();
+    await _pump(tester, api);
+    await tester.tap(find.text('Avisos').first);
+    await tester.pumpAndSettle();
+    final tile = find.text('Ana fue convocada');
+
+    // Cancelar: el aviso se queda.
+    await tester.drag(tile, const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Borrar este aviso?'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(tile, findsOneWidget);
+    expect(api.requests.any((r) => r.method == 'DELETE'), isFalse);
+
+    // Borrar: se va y llama a la API.
+    await tester.drag(tile, const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Borrar'));
+    await tester.pumpAndSettle();
+    expect(tile, findsNothing);
+    expect(find.text('Aviso borrado'), findsOneWidget);
+    expect(
+      api.requests.any(
+        (r) => r.method == 'DELETE' && r.path == 'me/notifications/2',
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets('avisos: si no se puede borrar, el aviso vuelve', (tester) async {
+    await _pump(tester, _api(deleteStatus: 500));
+    await tester.tap(find.text('Avisos').first);
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('Ana fue convocada'), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Borrar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ana fue convocada'), findsOneWidget);
+    expect(find.textContaining('No se pudo borrar'), findsOneWidget);
   });
 
   testWidgets('perfil: radar de la evaluación del coach', (tester) async {

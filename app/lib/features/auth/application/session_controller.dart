@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/idempotency.dart';
+import '../../../core/push/push_service.dart';
 import '../../../core/storage/session_storage.dart';
 import '../../children/data/local_photo_store.dart';
+import '../../notifications/data/notifications_repository.dart';
 import '../data/auth_models.dart';
 import '../data/auth_repository.dart';
 import '../data/google_auth.dart';
@@ -141,6 +143,18 @@ class SessionController extends Notifier<SessionState> {
   }
 
   Future<void> logout() async {
+    // Antes de borrar la sesión: que este teléfono deje de recibir avisos.
+    try {
+      final token = await ref
+          .read(pushServiceProvider)
+          .token()
+          .timeout(const Duration(seconds: 3), onTimeout: () => null);
+      if (token != null) {
+        await ref.read(notificationsRepositoryProvider).unregisterDevice(token);
+      }
+    } catch (_) {
+      // Sin red, igual se cierra la sesión.
+    }
     try {
       await _repo.logout();
     } on ApiException {

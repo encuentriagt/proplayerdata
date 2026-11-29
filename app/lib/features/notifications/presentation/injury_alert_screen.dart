@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/push/push_service.dart';
 import '../../../core/theme/brand_colors.dart';
 import '../../../core/theme/typography.dart';
 import '../../../core/time/guatemala_time.dart';
@@ -20,8 +21,8 @@ import '../data/notifications_repository.dart';
 /// deslizando «Enterado» (así el padre confirma que lo vio). Mientras está
 /// abierta, el teléfono vibra y suena cada minuto.
 ///
-/// Con la App cerrada, la repetición la hará la notificación del teléfono
-/// cuando se configure Firebase (pendiente del dueño).
+/// Con la App cerrada, la repite el aviso del teléfono (canal
+/// «emergencias»); «Enterado» la detiene.
 class InjuryAlertScreen extends ConsumerStatefulWidget {
   const InjuryAlertScreen({super.key, this.notification});
 
@@ -40,7 +41,9 @@ class _InjuryAlertScreenState extends ConsumerState<InjuryAlertScreen> {
   @override
   void initState() {
     super.initState();
-    if (!_acked && !inTests) {
+    // Con push, el teléfono ya repite el aviso cada minuto; sin push, la
+    // pantalla vibra y suena por su cuenta.
+    if (!_acked && !inTests && !ref.read(pushServiceProvider).repeatsInjuries) {
       _ring();
       _repeat = Timer.periodic(const Duration(minutes: 1), (_) => _ring());
     }
@@ -60,7 +63,10 @@ class _InjuryAlertScreenState extends ConsumerState<InjuryAlertScreen> {
   Future<void> _acknowledge() async {
     _repeat?.cancel();
     final id = n?.id;
-    if (id != null) {
+    if (id != null && id > 0) {
+      unawaited(
+        ref.read(pushServiceProvider).stopInjuryRepeat(id).catchError((_) {}),
+      );
       try {
         await ref.read(notificationsRepositoryProvider).acknowledge(id);
         ref.invalidate(notificationsProvider);

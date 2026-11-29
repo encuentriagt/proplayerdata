@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ppd_gold">#D28316</color>
-    <color name="ppd_icon_background">#FFFFFF</color>
+    <!-- Fondo del ícono de la App: Tinta (guía de marca §08). -->
+    <color name="ppd_icon_background">#201E1D</color>
 </resources>

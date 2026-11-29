@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { CalendarPlus, Check, UserPlus, X } from 'lucide-react'
+import { CalendarPlus, Check, FileUp, UserPlus, X } from 'lucide-react'
 import { TEAM_GENDER } from '../lib/labels'
 import { useOrg } from '../lib/org'
 import { usePcMutation, usePlayers, useRoster, useTeam } from '../lib/queries'
 import type { RosterEntry, TeamDetail } from '../lib/types'
-import { Avatar, Empty, ErrorAlert, PageHeader, Spinner } from '../components/ui'
+import { Alert, Avatar, Empty, ErrorAlert, PageHeader, Spinner } from '../components/ui'
+import { ReportUploadDialog } from '../components/ReportUpload'
 import { PlayerFormDialog } from './PlayerForm'
 import { Modal } from '../components/Modal'
 
@@ -17,6 +18,8 @@ export function TeamDetailPage() {
   const roster = useRoster(teamId)
   const [adding, setAdding] = useState<null | 'new' | 'existing'>(null)
   const [showInactive, setShowInactive] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  const [reportCount, setReportCount] = useState<number | null>(null)
 
   if (team.isLoading) return <Spinner />
   if (team.isError || !team.data) return <ErrorAlert error={team.error} />
@@ -32,8 +35,12 @@ export function TeamDetailPage() {
         actions={<>
           <Link to={`/${slug}/eventos/nuevo?equipo=${t.id}`} className="btn-secondary"><CalendarPlus className="size-5" aria-hidden /> Nueva actividad</Link>
           <Link to={`/${slug}/calendario?equipo=${t.id}&vista=lista`} className="btn-secondary">Calendario</Link>
+          <button className="btn-secondary" onClick={() => { setReportCount(null); setReporting(true) }}><FileUp className="size-5" aria-hidden /> Subir reporte</button>
         </>}
       />
+      {reportCount !== null && (
+        <div className="mb-4"><Alert tone="success">Reporte enviado a {reportCount === 1 ? '1 jugador' : `${reportCount} jugadores`}. Se avisó a sus padres en la App.</Alert></div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
         <section aria-labelledby="roster-h">
@@ -77,6 +84,7 @@ export function TeamDetailPage() {
         </aside>
       </div>
 
+      {reporting && <ReportUploadDialog target={{ kind: 'team', id: t.id, name: t.name }} onClose={() => setReporting(false)} onDone={setReportCount} />}
       {adding === 'new' && <PlayerFormDialog team={t} onClose={() => setAdding(null)} />}
       {adding === 'existing' && <AddExistingDialog team={t} roster={roster.data ?? []} onClose={() => setAdding(null)} />}
     </>

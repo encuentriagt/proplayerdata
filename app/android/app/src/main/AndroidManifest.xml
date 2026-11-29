@@ -48,6 +48,11 @@
                 <data android:scheme="https" android:host="ppdguate.com" android:path="/invitacion" />
             </intent-filter>
         </activity>
+        <!-- firebase_messaging 17: register()/onRegistered necesitan el id de
+             instalación; sin esto Firebase responde «API disabled» y no hay token. -->
+        <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
         <!-- Avisos: canal, ícono y color por defecto de Firebase. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

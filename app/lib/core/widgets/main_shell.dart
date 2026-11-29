@@ -59,8 +59,10 @@ class _MainShellState extends ConsumerState<MainShell>
   Future<void> _startPush() async {
     final push = ref.read(pushServiceProvider);
     final repo = ref.read(notificationsRepositoryProvider);
-    Future<void> register(String token) =>
-        repo.registerDevice(token).catchError((_) {});
+    Future<void> register(String token) => repo
+        .registerDevice(token)
+        .then((_) => debugPrint('Push: teléfono registrado'))
+        .catchError((Object e) => debugPrint('Push: no se registró ($e)'));
     _subs
       ..add(push.tokenRefresh.listen(register))
       ..add(push.received.listen(_onReceived))

@@ -183,8 +183,19 @@ class FirebasePushService implements PushService {
       _tokens.add(t);
     });
     unawaited(
-      _messaging.register().catchError((Object e) {
+      _messaging.register().catchError((Object e) async {
         debugPrint('Push: no se pudo registrar ($e)');
+        // Respaldo: la forma anterior de pedir el token.
+        try {
+          // ignore: deprecated_member_use
+          final t = await _messaging.getToken();
+          if (t != null) {
+            _token = t;
+            _tokens.add(t);
+          }
+        } catch (e) {
+          debugPrint('Push: tampoco con getToken ($e)');
+        }
       }),
     );
     // En primer plano FCM no pinta el aviso: lo pinta la App.

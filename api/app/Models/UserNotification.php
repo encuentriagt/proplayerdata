@@ -3,9 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class UserNotification extends Model
 {
+    use SoftDeletes;
+
     public const UPDATED_AT = null;
 
     protected $fillable = ['user_id', 'organization_id', 'player_id', 'kind', 'title', 'body', 'data', 'read_at'];

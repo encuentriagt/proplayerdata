@@ -89,7 +89,7 @@ class EventController extends Controller
             'guardian_response' => $c->guardian_response, 'responded_at' => $c->responded_at?->toIso8601String(),
         ])->values();
         // Lesión: si algún padre ya tocó "Enterado" en la App.
-        $acks = \App\Models\UserNotification::where('kind', 'injury')->where('data->event_id', (string) $event->id)
+        $acks = \App\Models\UserNotification::withTrashed()->where('kind', 'injury')->where('data->event_id', (string) $event->id)
             ->whereNotNull('acked_at')->get(['player_id', 'acked_at'])->groupBy('player_id');
         $data['attendance'] = $event->attendances->map(fn ($a) => [
             'player_id' => $a->player_id, 'player_name' => $a->player?->fullName(), 'status' => $a->status, 'note' => $a->note,

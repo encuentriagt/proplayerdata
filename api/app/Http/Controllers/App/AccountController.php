@@ -93,7 +93,7 @@ class AccountController extends Controller
             GuardianPlayer::where('user_id', $user->id)->delete();
             OrganizationMember::where('user_id', $user->id)->delete();
             Device::where('user_id', $user->id)->delete();
-            UserNotification::where('user_id', $user->id)->delete();
+            UserNotification::withTrashed()->where('user_id', $user->id)->forceDelete();
             PlanGrant::where('user_id', $user->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
             $user->tokens()->delete();
             $user->forceFill([

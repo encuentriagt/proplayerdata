@@ -71,4 +71,16 @@ class MeController extends Controller
 
         return response()->json(['data' => $n->payload()]);
     }
+
+    /** El padre borra un aviso de su bandeja. Una lesión sin «Enterado» no se puede borrar. */
+    public function destroy(Request $request, int $id): JsonResponse
+    {
+        $n = UserNotification::where('user_id', $request->user()->id)->findOrFail($id);
+        if ($n->kind === 'injury' && ! $n->acked_at) {
+            return response()->json(['error' => ['code' => 'injury_not_acked', 'message' => 'Primero confirme «Enterado» en el aviso de lesión.']], 409);
+        }
+        $n->delete();
+
+        return response()->json(['data' => ['ok' => true]]);
+    }
 }

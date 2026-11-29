@@ -177,6 +177,28 @@ export interface PcEvent {
   /** Borrador: no sale en la App ni avisa a nadie hasta publicarlo (published_at: null). */
   is_draft?: boolean
   published_at?: string | null
+  /** Marcador en vivo (último «Notificar»); null antes del primero o con resultado final. */
+  live?: LiveScore | null
+}
+
+export interface LiveScore {
+  score_us: number
+  score_them: number
+  updated_at: string
+}
+
+export type ReportType = 'weekly' | 'season'
+
+export interface PlayerReport {
+  id: number
+  type: ReportType
+  title: string
+  period: { start: string; end: string }
+  team: { id: number; name: string; sport: string | null } | null
+  size: number
+  created_at: string
+  /** Firmada, vale 15 minutos. */
+  url: string
 }
 
 export type CallupStatus = 'called' | 'reserve'

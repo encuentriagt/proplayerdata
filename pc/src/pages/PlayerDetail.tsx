@@ -14,6 +14,7 @@ import { Modal } from '../components/Modal'
 import { Alert, Avatar, Empty, ErrorAlert, Spinner, TextField, fieldError } from '../components/ui'
 import { PlayerFormDialog } from './PlayerForm'
 import { EvaluationTab, type SportOption } from './player/EvaluationTab'
+import { ReportsTab } from './player/ReportsTab'
 
 export function PlayerDetailPage() {
   const { id } = useParams()
@@ -25,7 +26,8 @@ export function PlayerDetailPage() {
   const [inviting, setInviting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') === 'evaluacion' ? 'evaluacion' : 'datos'
+  const tabParam = params.get('tab')
+  const tab = tabParam === 'evaluacion' || tabParam === 'reportes' ? tabParam : 'datos'
   const teams = useTeams()
   const orgSports = useOrgSports()
 
@@ -67,17 +69,17 @@ export function PlayerDetailPage() {
         </div>
       </div>
 
-      <div role="tablist" aria-label="Secciones del jugador" className="mb-5 flex gap-6 border-b border-line">
-        {([['datos', 'Equipos y padres'], ['evaluacion', 'Evaluación']] as const).map(([k, label]) => (
+      <div role="tablist" aria-label="Secciones del jugador" className="mb-5 flex gap-6 overflow-x-auto border-b border-line">
+        {([['datos', 'Equipos y padres'], ['evaluacion', 'Evaluación'], ['reportes', 'Reportes']] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k}
             onClick={() => setParams(k === 'datos' ? {} : { tab: k }, { replace: true })}
-            className={`-mb-px border-b-[3px] px-1 pb-3 text-[15px] ${tab === k ? 'border-org font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
+            className={`-mb-px shrink-0 border-b-[3px] px-1 pb-3 text-[15px] ${tab === k ? 'border-org font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
             {label}
           </button>
         ))}
       </div>
 
-      {tab === 'evaluacion' ? (
+      {tab === 'reportes' ? <ReportsTab player={p} /> : tab === 'evaluacion' ? (
         teams.isLoading || orgSports.isLoading ? <Spinner /> : <EvaluationTab playerId={p.id} playerName={p.first_name} sports={sports} />
       ) : (
       <div className="grid gap-6 lg:grid-cols-2">

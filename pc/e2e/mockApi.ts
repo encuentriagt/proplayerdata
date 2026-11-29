@@ -37,6 +37,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
   ]
   const events: Record<number, any> = {}
   const evaluations: Record<string, any> = {}
+  const reports: any[] = []
   let nextId = 100
   const calls: { method: string; path: string; query: URLSearchParams; body: any; headers: Record<string, string> }[] = []
 
@@ -48,7 +49,9 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     const url = new URL(req.url())
     const path = url.pathname.replace(/^\/api\//, '')
     const method = req.method()
-    const body = req.postData() ? JSON.parse(req.postData()!) : null
+    const raw = req.postData()
+    const multipart = (req.headers()['content-type'] ?? '').startsWith('multipart/form-data')
+    const body = raw && !multipart ? JSON.parse(raw) : multipart ? parseMultipart(raw ?? '') : null
     calls.push({ method, path, query: url.searchParams, body, headers: req.headers() })
     const pc = path.replace(/^pc\/orgs\/colegio-demo\//, '')
 
@@ -199,6 +202,29 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       events[id] = e
       return ok(route, e, 201)
     }
+    // Reportes PDF (API v1.21)
+    const rp = pc.match(/^(players|teams)\/(\d+)\/reports$/)
+    if (rp) {
+      const id = Number(rp[2])
+      if (method === 'GET') return ok(route, reports.filter((r) => r.player_id === id).map(({ player_id: _p, ...r }) => r).reverse())
+      if (!/^%PDF/.test(body?.file ?? '')) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'validation_failed', message: 'Revise los datos.', fields: { file: ['El archivo debe ser un PDF.'] } } }) })
+      const players = rp[1] === 'teams' ? roster.filter((r) => r.active).map((r) => r.id) : [id]
+      const teamId = rp[1] === 'teams' ? id : body.team_id ? Number(body.team_id) : null
+      for (const pid of players) {
+        reports.push({
+          id: nextId++, player_id: pid, type: body.type, title: body.title, period: { start: body.period_start, end: body.period_end },
+          team: teamId ? { id: teamId, name: team.name, sport: 'Soccer' } : null, size: body.file.length, created_at: new Date().toISOString(),
+          url: `https://archivos.ppdguate.com/reportes/${nextId}.pdf?firma=abc`,
+        })
+      }
+      return ok(route, rp[1] === 'teams' ? { count: players.length, batch_id: 'b1' } : reports[reports.length - 1], 201)
+    }
+    const rd = pc.match(/^reports\/(\d+)$/)
+    if (rd && method === 'DELETE') {
+      const i = reports.findIndex((r) => r.id === Number(rd[1]))
+      if (i >= 0) reports.splice(i, 1)
+      return route.fulfill({ status: 204 })
+    }
     // Ficha del jugador y evaluación del coach (API v1.20)
     const pl = pc.match(/^players\/(\d+)(?:\/(evaluation))?$/)
     if (pl) {
@@ -218,7 +244,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       const ev = evaluations[key]
       return ok(route, { sport_id: sid, attributes: ev?.attributes ?? null, updated_at: ev?.updated_at ?? null, catalog, can_edit: true })
     }
-    const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish))?$/)
+    const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish|live-score))?$/)
     if (m) {
       const e = events[Number(m[1])]
       if (!e) return ok(route, null, 404)
@@ -251,6 +277,12 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         }))]
         return ok(route, { count: body.records.length })
       }
+      if (m[2] === 'live-score') {
+        if (e.is_draft || e.status === 'cancelled' || e.result_published_at) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'live_not_allowed', message: 'El marcador en vivo solo se puede notificar en partidos publicados y sin resultado final.' } }) })
+        const changed = !e.live || e.live.score_us !== body.score_us || e.live.score_them !== body.score_them
+        if (changed) e.live = { score_us: body.score_us, score_them: body.score_them, updated_at: '2026-11-28T16:05:00-06:00' }
+        return ok(route, { live: e.live, notified: changed ? e.callups.length : 0, changed })
+      }
       if (m[2] === 'match-sheet' && e.is_draft) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'event_draft', message: 'Publique el partido primero.' } }) })
       if (m[2] === 'match-sheet') {
         e.score_us = body.score_us
@@ -258,7 +290,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         e.lineup = body.lineup
         e.shootout = body.shootout ?? null
         e.actions = body.actions.map((a: any) => ({ type: 'stat', ...a }))
-        if (body.publish) { e.status = 'finished'; e.result_published_at ??= new Date().toISOString() }
+        if (body.publish) { e.status = 'finished'; e.result_published_at ??= new Date().toISOString(); e.live = null }
         const scored = body.actions.filter((a: any) => a.stat_code === 'goal').reduce((n: number, a: any) => n + (a.value ?? 1), 0)
         const warnings = scored !== body.score_us ? [`La suma de anotaciones de sus jugadores (${scored}) no coincide con el marcador (${body.score_us}).`] : []
         const { sport: _s, callups, attendance, lineup, actions, player_stats, ...payload } = e
@@ -269,4 +301,17 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
   })
 
   return { calls }
+}
+
+/** Campos de texto de un multipart (el archivo queda como texto: basta para revisar que empiece con %PDF). */
+function parseMultipart(raw: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  const boundary = raw.slice(0, raw.indexOf('\r\n'))
+  for (const part of raw.split(boundary)) {
+    const name = part.match(/name="([^"]+)"/)?.[1]
+    if (!name) continue
+    const start = part.indexOf('\r\n\r\n')
+    out[name] = part.slice(start + 4, part.lastIndexOf('\r\n'))
+  }
+  return out
 }

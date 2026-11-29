@@ -36,6 +36,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     { id: 18, first_name: 'Luis', last_name: 'Pérez', full_name: 'Luis Pérez', birthdate: '2011-06-10', gender: 'male', photo_url: null, jersey_number: 1, position: { id: 1, code: 'POR', name: 'Portero' }, active: true },
   ]
   const events: Record<number, any> = {}
+  const evaluations: Record<string, any> = {}
   let nextId = 100
   const calls: { method: string; path: string; query: URLSearchParams; body: any; headers: Record<string, string> }[] = []
 
@@ -52,6 +53,13 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     const pc = path.replace(/^pc\/orgs\/colegio-demo\//, '')
 
     if (path === 'public/orgs/colegio-demo/branding') return ok(route, org)
+    // Solo pruebas: el padre toca «Enterado» en el aviso de lesión
+    const ack = path.match(/^__test\/ack\/(\d+)\/(\d+)$/)
+    if (ack) {
+      const at = events[Number(ack[1])]?.attendance.find((a: any) => a.player_id === Number(ack[2]))
+      if (at) at.injury_acked_at = '2026-11-28T15:42:00-06:00'
+      return ok(route, { ok: true })
+    }
     if (path === 'auth/login' && method === 'POST') {
       if (req.headers()['x-app-platform'] !== 'web') return ok(route, { error: { code: 'platform_invalid' } }, 422)
       if (body.password !== 'Secreta12345') {
@@ -191,6 +199,25 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       events[id] = e
       return ok(route, e, 201)
     }
+    // Ficha del jugador y evaluación del coach (API v1.20)
+    const pl = pc.match(/^players\/(\d+)(?:\/(evaluation))?$/)
+    if (pl) {
+      const pid = Number(pl[1])
+      const r = roster.find((x: any) => x.id === pid)
+      if (!r) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_found', message: 'No encontrado.' } }) })
+      if (!pl[2]) return ok(route, { ...r, notes: null, document_number: null, teams: [{ id: 1, name: team.name, sport: 'Soccer', jersey_number: r.jersey_number, sport_position_id: r.position?.id ?? null, active: true }], guardians: [] })
+      const catalog = [{ code: 'attitude', name: 'Actitud' }, { code: 'speed', name: 'Velocidad' }, { code: 'technique', name: 'Técnica' }, { code: 'physical', name: 'Físico' }, { code: 'tactics', name: 'Táctica' }]
+      const sid = Number(url.searchParams.get('sport_id') ?? body?.sport_id)
+      const key = `${pid}:${sid}`
+      if (method === 'PUT') {
+        const a = body.attributes ?? {}
+        const bad = catalog.find((c) => !Number.isInteger(a[c.code]) || a[c.code] < 0 || a[c.code] > 100)
+        if (bad) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'validation_failed', message: 'Revise los valores.', fields: { [`attributes.${bad.code}`]: ['Debe ser de 0 a 100.'] } } }) })
+        evaluations[key] = { attributes: catalog.map((c) => ({ ...c, value: a[c.code] })), updated_at: new Date().toISOString() }
+      }
+      const ev = evaluations[key]
+      return ok(route, { sport_id: sid, attributes: ev?.attributes ?? null, updated_at: ev?.updated_at ?? null, catalog, can_edit: true })
+    }
     const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish))?$/)
     if (m) {
       const e = events[Number(m[1])]
@@ -214,8 +241,14 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         // status null = quitar el registro (pedido al backend)
         const bad = body.records.find((r: any) => r.status !== null && !['present', 'absent', 'late', 'excused', 'injured'].includes(r.status))
         if (bad) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'validation_failed', message: 'Estado no válido.' } }) })
+        const prevInjured = new Set(e.attendance.filter((a: any) => a.status === 'injured').map((a: any) => a.player_id))
         const keep = e.attendance.filter((a: any) => !body.records.some((r: any) => r.player_id === a.player_id))
-        e.attendance = [...keep, ...body.records.filter((r: any) => r.status !== null).map((r: any) => ({ ...r, player_name: null, note: r.note ?? null }))]
+        const old = new Map(e.attendance.map((a: any) => [a.player_id, a]))
+        e.attendance = [...keep, ...body.records.filter((r: any) => r.status !== null).map((r: any) => ({
+          ...r, player_name: null, note: r.note ?? null,
+          // La lesión se avisa siempre; si sigue marcada igual, se conserva el «Enterado» del padre
+          injury_acked_at: r.status === 'injured' && prevInjured.has(r.player_id) ? (old.get(r.player_id) as any)?.injury_acked_at ?? null : null,
+        }))]
         return ok(route, { count: body.records.length })
       }
       if (m[2] === 'match-sheet' && e.is_draft) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'event_draft', message: 'Publique el partido primero.' } }) })

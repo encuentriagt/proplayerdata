@@ -134,6 +134,16 @@ export interface RosterEntry extends Player {
   active: boolean
 }
 
+/** Evaluación del coach por deporte (radar 0–100, API v1.20). */
+export type EvaluationCode = 'attitude' | 'speed' | 'technique' | 'physical' | 'tactics'
+export interface Evaluation {
+  sport_id: number
+  attributes: { code: EvaluationCode; name: string; value: number }[] | null
+  updated_at: string | null
+  catalog: { code: EvaluationCode; name: string }[]
+  can_edit: boolean
+}
+
 export interface PlayerDetail extends Player {
   teams: { id: number; name: string; sport: string; jersey_number: number | null; sport_position_id: number | null; active: boolean }[]
   guardians: { user_id: number; name: string; email: string | null; relationship: string | null }[]
@@ -200,7 +210,8 @@ export interface Shootout { score_us: number; score_them: number; kicks: Shootou
 export interface EventDetail extends PcEvent {
   sport: Sport & { positions: Position[]; stat_types: StatType[] }
   callups: { player_id: number; player_name: string | null; status: CallupStatus; guardian_response: GuardianResponse; responded_at: string | null }[]
-  attendance: { player_id: number; player_name: string | null; status: AttendanceStatus; note: string | null }[]
+  /** injury_acked_at: cuándo un padre tocó «Enterado» en el aviso urgente de lesión (API v1.20). */
+  attendance: { player_id: number; player_name: string | null; status: AttendanceStatus; note: string | null; injury_acked_at?: string | null }[]
   lineup: LineupEntry[]
   actions: MatchAction[]
   player_stats: { player_id: number; minutes_played: number | null; stats: Record<string, number> }[]

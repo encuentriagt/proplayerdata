@@ -95,6 +95,37 @@ final class EventNotifier
         return $c->format('g:i').($c->hour < 12 ? ' a. m.' : ' p. m.');
     }
 
+    /**
+     * Marcador en vivo: a los padres de los convocados. Si anotó su hijo: "¡Gol de Ana!"; si anotó otro
+     * jugador del equipo: "¡Gol de {equipo}!" (no se comparten nombres de otros niños); rival: "Gol de {rival}."
+     */
+    public function liveScore(Event $event, string $side, ?int $scorerId): int
+    {
+        $event->loadMissing('team');
+        $called = \App\Models\EventCallup::where('event_id', $event->id)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+        if (! $called) {
+            return 0;
+        }
+        $team = $event->team->name;
+        $rival = $event->opponent_name ?: 'el rival';
+        $score = "{$team} {$event->live_score_us} – {$event->live_score_them} {$rival}";
+        $ref = "event:{$event->id}:live:{$event->live_score_us}-{$event->live_score_them}";
+        $base = ['event_id' => $event->id, 'team_id' => $event->team_id, 'team_name' => $team, 'opponent_name' => (string) $event->opponent_name,
+            'score_us' => $event->live_score_us, 'score_them' => $event->live_score_them, 'side' => $side];
+        $sent = 0;
+        $scorerParents = [];
+        if ($side === 'us' && $scorerId) {
+            $scorer = Player::find($scorerId);
+            $scorerParents = $this->guardiansOf([$scorerId]);
+            $sent += $this->notifications->notify($scorerParents, 'live_score', $ref, "¡Gol de {$scorer->first_name}!", $score,
+                $base + ['player_id' => $scorerId, 'child_name' => $scorer->first_name], $event->organization_id, $scorerId);
+        }
+        $others = array_values(array_diff($this->guardiansOf($called), $scorerParents));
+        $title = $side === 'us' ? "¡Gol de {$team}!" : "Gol de {$rival}.";
+
+        return $sent + $this->notifications->notify($others, 'live_score', $ref, $title, $score, $base, $event->organization_id);
+    }
+
     /** Cambio de fecha/lugar o cancelación: a los padres de toda la plantilla activa. */
     public function changed(Event $event, bool $cancelled): void
     {

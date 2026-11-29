@@ -1,0 +1,54 @@
+name: Cuenta demo para tiendas
+
+# Crea la cuenta de padre para las revisiones de Google Play y App Store y ENVÍA las credenciales por correo.
+# La contraseña nunca aparece en este registro.
+on:
+  workflow_dispatch:
+    inputs:
+      enviar_a:
+        description: 'Correo que recibe las credenciales'
+        required: true
+        default: 'jorgeavilaguate@gmail.com'
+      modo:
+        description: 'crear | rotar (nueva contraseña) | recrear (borra y crea de nuevo)'
+        required: true
+        default: 'crear'
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Validar
+        env:
+          TO_IN: ${{ inputs.enviar_a }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          case "$TO_IN" in *[!A-Za-z0-9@._+-]*|"") echo "::error::Correo no válido."; exit 1;; esac
+          case "$MODO" in crear|rotar|recrear) ;; *) echo "::error::Modo no válido."; exit 1;; esac
+      - name: Preparar SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s' "$SSH_KEY" | tr -d ' \r\n\t' | base64 -d > ~/.ssh/deploy_key 2>/dev/null || printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Crear y enviar
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          TO_IN: ${{ inputs.enviar_a }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          FLAG=""; [ "$MODO" = "rotar" ] && FLAG="--rotate"; [ "$MODO" = "recrear" ] && FLAG="--reset"
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" -o StrictHostKeyChecking=yes "$SSH_USER@$SSH_HOST" \
+            "cd ~/ppd-api && php artisan ppd:store-demo --send-to='$TO_IN' $FLAG"
+      - name: Limpiar llave
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

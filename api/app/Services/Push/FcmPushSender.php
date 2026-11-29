@@ -3,6 +3,7 @@
 namespace App\Services\Push;
 
 use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -45,18 +46,33 @@ class FcmPushSender implements PushSender
 
             foreach ($chunk as $t) {
                 $r = $responses[$t] ?? null;
-                if ($r instanceof \Illuminate\Http\Client\Response && $r->successful()) {
+                if ($r instanceof Response && $r->successful()) {
                     $results[$t] = 'ok';
-                } elseif ($r instanceof \Illuminate\Http\Client\Response && in_array($r->status(), [400, 404], true)
+                } elseif ($r instanceof Response && in_array($r->status(), [400, 404], true)
                     && preg_match('/UNREGISTERED|INVALID_ARGUMENT|registration-token-not-registered/', $r->body())) {
                     $results[$t] = 'invalid';
                 } else {
                     $results[$t] = 'error';
                 }
+                if ($results[$t] !== 'ok') {
+                    // Sin el token: solo el estado y el código de FCM (p. ej. SENDER_ID_MISMATCH, UNREGISTERED).
+                    $code = $r instanceof Response ? ($r->json('error.details.0.errorCode') ?? $r->json('error.status')) : 'sin respuesta';
+                    Log::warning('FCM: envío rechazado', ['status' => $r instanceof Response ? $r->status() : null, 'code' => $code]);
+                }
             }
         }
 
         return $results;
+    }
+
+    /** Verifica la llave contra Google (sin enviar nada). Devuelve el project_id. */
+    public function check(): string
+    {
+        $c = $this->credentials();
+        Cache::forget('ppd:fcm:access_token');
+        $this->accessToken($c);
+
+        return $c['project_id'];
     }
 
     private function credentials(): array

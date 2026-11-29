@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       accion:
-        description: 'activar | probar | desactivar'
+        description: 'activar | probar | diagnosticar | desactivar'
         required: true
         default: 'activar'
       probar_a:
@@ -27,7 +27,7 @@ jobs:
           ACCION: ${{ inputs.accion }}
           TO_IN: ${{ inputs.probar_a }}
         run: |
-          case "$ACCION" in activar|probar|desactivar) ;; *) echo "::error::Acción no válida."; exit 1;; esac
+          case "$ACCION" in activar|probar|diagnosticar|desactivar) ;; *) echo "::error::Acción no válida."; exit 1;; esac
           case "$TO_IN" in *[!A-Za-z0-9@._+-]*) echo "::error::Correo no válido."; exit 1;; esac
       - name: Preparar SSH
         env:
@@ -56,6 +56,10 @@ jobs:
             $SSH "cd ~/ppd-api && php ops/set-fcm.php --off"
           fi
           $SSH "cd ~/ppd-api && php artisan config:clear >/dev/null && php artisan config:cache >/dev/null && php artisan cache:forget ppd:fcm:access_token >/dev/null 2>&1; true"
+          if [ "$ACCION" = "diagnosticar" ]; then
+            $SSH "cd ~/ppd-api && php artisan ppd:push-diag '$TO_IN'; echo '=== LOG (push/FCM, últimas 15) ==='; grep -hE 'push|FCM' storage/logs/*.log 2>/dev/null | tail -15 | cut -c1-300; echo '=== ACCESOS POST /me/devices (últimos 10) ==='; (cat ~/access-logs/api.ppdguate.com* 2>/dev/null; zcat ~/logs/api.ppdguate.com*.gz 2>/dev/null) | grep -E 'POST [^ ]*me/devices' | tail -10 | awk '{print \$4, \$9, \$NF}'"
+            exit 0
+          fi
           if [ -n "$TO_IN" ]; then $SSH "cd ~/ppd-api && php artisan ppd:push-test '$TO_IN'"; fi
       - name: Limpiar llave
         if: always()

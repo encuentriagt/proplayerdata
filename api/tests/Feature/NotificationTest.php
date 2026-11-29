@@ -28,6 +28,25 @@ class NotificationTest extends TestCase
 {
     use BuildsOrgs, RefreshDatabase;
 
+    public function test_borrar_aviso_de_la_bandeja(): void
+    {
+        $a = $this->makeUser('a@x.test');
+        $b = $this->makeUser('b@x.test');
+        $mk = fn ($uid, $kind, $acked = null) => UserNotification::forceCreate(['user_id' => $uid, 'kind' => $kind, 'title' => 't', 'body' => 'b', 'data' => [], 'acked_at' => $acked])->id;
+        $n1 = $mk($a->id, 'callup');
+        $inj = $mk($a->id, 'injury');
+        $ajeno = $mk($b->id, 'callup');
+
+        $this->as($a)->deleteJson("/api/me/notifications/$ajeno")->assertNotFound();
+        $this->as($a)->deleteJson("/api/me/notifications/$inj")->assertStatus(409)->assertJsonPath('error.code', 'injury_not_acked');
+        $this->as($a)->deleteJson("/api/me/notifications/$n1")->assertOk();
+        $this->as($a)->getJson('/api/me/notifications')->assertJsonCount(1, 'data')->assertJsonPath('meta.unread', 1);
+        $this->as($a)->postJson("/api/me/notifications/$inj/ack")->assertOk();
+        $this->as($a)->deleteJson("/api/me/notifications/$inj")->assertOk();
+        $this->as($a)->getJson('/api/me/notifications')->assertJsonCount(0, 'data');
+        $this->assertSame(3, UserNotification::withTrashed()->count());
+    }
+
     public function test_comando_push_de_prueba(): void
     {
         $fake = new FakePush;

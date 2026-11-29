@@ -28,6 +28,20 @@ class NotificationTest extends TestCase
 {
     use BuildsOrgs, RefreshDatabase;
 
+    public function test_comando_push_de_prueba(): void
+    {
+        $fake = new FakePush;
+        $this->app->instance(PushSender::class, $fake);
+        $u = $this->makeUser('papa@x.test');
+        $u->forceFill(['account_type' => 'guardian'])->save();
+
+        $this->artisan('ppd:push-test', ['email' => 'papa@x.test'])->assertExitCode(1);
+        Device::create(['user_id' => $u->id, 'platform' => 'android', 'fcm_token' => str_repeat('t', 40), 'token_hash' => hash('sha256', str_repeat('t', 40))]);
+        $this->artisan('ppd:push-test', ['email' => 'PAPA@x.test'])->assertExitCode(0);
+        $this->assertSame('test', $fake->sent[0]['data']['kind']);
+        $this->artisan('ppd:push-test', ['email' => 'nadie@x.test'])->assertExitCode(1);
+    }
+
     public function test_registrar_dispositivo_y_bandeja(): void
     {
         $u = $this->makeUser('p@x.test');

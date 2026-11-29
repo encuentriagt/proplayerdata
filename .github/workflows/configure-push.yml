@@ -1,0 +1,62 @@
+name: Configurar push (Firebase)
+
+# Instala en el servidor la llave de servicio de Firebase (secreto FCM_SERVICE_ACCOUNT, nunca se muestra),
+# activa el envío y, si se indica un correo, manda un push de prueba a los celulares de esa cuenta de padre.
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: 'activar | probar | desactivar'
+        required: true
+        default: 'activar'
+      probar_a:
+        description: 'Correo de una cuenta de padre con la App instalada (opcional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Validar
+        env:
+          ACCION: ${{ inputs.accion }}
+          TO_IN: ${{ inputs.probar_a }}
+        run: |
+          case "$ACCION" in activar|probar|desactivar) ;; *) echo "::error::Acción no válida."; exit 1;; esac
+          case "$TO_IN" in *[!A-Za-z0-9@._+-]*) echo "::error::Correo no válido."; exit 1;; esac
+      - name: Preparar SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s' "$SSH_KEY" | tr -d ' \r\n\t' | base64 -d > ~/.ssh/deploy_key 2>/dev/null || printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Ejecutar
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          FCM_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+          ACCION: ${{ inputs.accion }}
+          TO_IN: ${{ inputs.probar_a }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT -o StrictHostKeyChecking=yes $SSH_USER@$SSH_HOST"
+          if [ "$ACCION" = "activar" ]; then
+            if [ -z "$FCM_JSON" ]; then echo "::error::Falta el secreto FCM_SERVICE_ACCOUNT en GitHub."; exit 1; fi
+            # La llave viaja por la entrada estándar del SSH (no por la línea de comandos ni el registro).
+            printf '%s' "$FCM_JSON" | $SSH "cd ~/ppd-api && php ops/set-fcm.php"
+          elif [ "$ACCION" = "desactivar" ]; then
+            $SSH "cd ~/ppd-api && php ops/set-fcm.php --off"
+          fi
+          $SSH "cd ~/ppd-api && php artisan config:clear >/dev/null && php artisan config:cache >/dev/null && php artisan cache:forget ppd:fcm:access_token >/dev/null 2>&1; true"
+          if [ -n "$TO_IN" ]; then $SSH "cd ~/ppd-api && php artisan ppd:push-test '$TO_IN'"; fi
+      - name: Limpiar llave
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

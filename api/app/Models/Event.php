@@ -13,7 +13,7 @@ class Event extends Model
 
     protected $fillable = [
         'organization_id', 'team_id', 'series_id', 'type', 'title', 'starts_at', 'time_pending', 'ends_at', 'location',
-        'opponent_name', 'home_away', 'status', 'score_us', 'score_them', 'shootout_us', 'shootout_them', 'shootout_kicks', 'result_published_at', 'published_at', 'notes', 'created_by',
+        'opponent_name', 'home_away', 'status', 'score_us', 'score_them', 'shootout_us', 'shootout_them', 'shootout_kicks', 'live_score_us', 'live_score_them', 'live_updated_at', 'result_published_at', 'published_at', 'notes', 'created_by',
     ];
 
     protected function casts(): array
@@ -22,6 +22,7 @@ class Event extends Model
             'starts_at' => 'datetime', 'ends_at' => 'datetime', 'result_published_at' => 'datetime', 'published_at' => 'datetime', 'time_pending' => 'boolean',
             'score_us' => 'integer', 'score_them' => 'integer',
             'shootout_us' => 'integer', 'shootout_them' => 'integer', 'shootout_kicks' => 'array',
+            'live_score_us' => 'integer', 'live_score_them' => 'integer', 'live_updated_at' => 'datetime',
         ];
     }
 
@@ -68,6 +69,16 @@ class Event extends Model
                 $e->published_at = now();
             }
         });
+    }
+
+    /** Marcador en vivo notificado; null antes del primer "Notificar" o cuando ya hay resultado final. */
+    public function livePayload(): ?array
+    {
+        if ($this->live_updated_at === null || $this->result_published_at !== null || $this->status === 'cancelled') {
+            return null;
+        }
+
+        return ['score_us' => $this->live_score_us, 'score_them' => $this->live_score_them, 'updated_at' => $this->live_updated_at->toIso8601String()];
     }
 
     /** "1–1 (4–3 en penales)" o "2–1". */
@@ -130,6 +141,7 @@ class Event extends Model
             'score_them' => $this->score_them,
             // Penales (solo si el partido terminó empatado y se cobraron). kicks: [{player_id, scored}] en orden.
             'shootout' => $this->shootout_us !== null ? ['score_us' => $this->shootout_us, 'score_them' => $this->shootout_them, 'kicks' => $this->shootout_kicks ?? []] : null,
+            'live' => $this->livePayload(),
             'result_published_at' => $this->result_published_at?->toIso8601String(),
             'notes' => $this->notes,
         ];

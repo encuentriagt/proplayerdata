@@ -329,6 +329,45 @@ class EventsTest extends TestCase
         $this->as($coach)->getJson($this->base."/events/{$id}")->assertOk()->assertJsonCount(2, 'data.attendance');
     }
 
+    public function test_marcador_en_vivo_al_notificar(): void
+    {
+        ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();
+        $mamaBeto = $this->guardian('mb@x.test');
+        \App\Models\GuardianPlayer::create(['user_id' => $mamaBeto->id, 'player_id' => $beto->id]);
+        $id = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->subMinutes(30)->toDateTimeString(),
+            'opponent_name' => 'Tigres', 'publish' => true, 'callups' => [['player_id' => $ana->id], ['player_id' => $beto->id]]])->json('data.id');
+        $live = fn ($b) => $this->as($coach)->postJson($this->base."/events/{$id}/live-score", $b);
+        $kind = fn ($u) => UserNotification::where('user_id', $u->id)->where('kind', 'live_score')->orderBy('id');
+
+        // Antes de notificar, la App no ve nada.
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.live', null);
+
+        // Gol de Ana: su papá recibe "¡Gol de Ana!"; la mamá de Beto, "¡Gol de Sub-12!" (sin el nombre de otro niño).
+        $live(['score_us' => 1, 'score_them' => 0, 'side' => 'us', 'scorer_player_id' => $ana->id])->assertOk()->assertJsonPath('data.notified', 2)->assertJsonPath('data.live.score_us', 1);
+        $this->assertSame(['¡Gol de Ana!', 'Sub-12 1 – 0 Tigres'], [$kind($papa)->value('title'), $kind($papa)->value('body')]);
+        $this->assertSame('Ana', $kind($papa)->first()->data['child_name']);
+        $this->assertSame('¡Gol de Sub-12!', $kind($mamaBeto)->value('title'));
+        $this->assertArrayNotHasKey('child_name', $kind($mamaBeto)->first()->data);
+
+        // Mismo marcador otra vez: no reenvía.
+        $live(['score_us' => 1, 'score_them' => 0, 'side' => 'us', 'scorer_player_id' => $ana->id])->assertJsonPath('data.notified', 0)->assertJsonPath('data.changed', false);
+        // Gol del rival.
+        $live(['score_us' => 1, 'score_them' => 1, 'side' => 'them'])->assertJsonPath('data.notified', 2);
+        $this->assertSame('Gol de Tigres.', UserNotification::where('user_id', $papa->id)->where('kind', 'live_score')->latest('id')->value('title'));
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.live.score_them', 1)->assertJsonPath('data.score_us', null);
+        $this->as($papa)->getJson('/api/app/events?from='.now()->subDay()->toDateString())->assertJsonPath('data.0.live.score_us', 1);
+        $this->as($coach)->getJson($this->base."/events/{$id}")->assertJsonPath('data.live.score_us', 1);
+
+        // Goleador que no es del equipo; padre no puede; borrador no.
+        $live(['score_us' => 2, 'score_them' => 1, 'side' => 'us', 'scorer_player_id' => $this->player($this->makeOrg('otra'), null, 'Zoe')->id])->assertStatus(422);
+        $this->as($papa)->postJson($this->base."/events/{$id}/live-score", ['score_us' => 5, 'score_them' => 0, 'side' => 'us'])->assertForbidden();
+
+        // Al publicar el resultado final, live pasa a null.
+        $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", ['score_us' => 2, 'score_them' => 1, 'publish' => true, 'lineup' => [], 'actions' => []])->assertOk();
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.live', null)->assertJsonPath('data.score_us', 2);
+        $live(['score_us' => 3, 'score_them' => 1, 'side' => 'us'])->assertStatus(422)->assertJsonPath('error.code', 'live_not_allowed');
+    }
+
     public function test_penales_gol_en_contra_y_avisos(): void
     {
         ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();

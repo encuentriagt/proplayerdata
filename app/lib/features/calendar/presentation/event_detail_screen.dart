@@ -3,17 +3,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/brand_colors.dart';
+import '../../../core/theme/typography.dart';
 import '../../../core/time/guatemala_time.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/message_banner.dart';
 import '../../../core/widgets/sport_icon.dart';
+import '../../../core/widgets/stat_box.dart';
+import '../../../core/widgets/v3.dart';
 import '../../children/application/children_providers.dart';
 import '../../children/data/children_models.dart';
 import '../../children/presentation/child_avatar.dart';
 import '../application/calendar_providers.dart';
 import '../data/event_models.dart';
 import 'calendar_screen.dart' show limitText;
-import 'event_tile.dart' show eventColor;
+import 'result_hero.dart';
 
 /// Detalle de un evento: datos generales y, por cada hijo convocado,
 /// convocatoria, asistencia, minutos y estadísticas.
@@ -39,7 +42,19 @@ class EventDetailScreen extends ConsumerWidget {
         : ref.watch(
             childEventProvider((childId: childIds.first, eventId: eventId)),
           );
-    final event = preview ?? firstDetail?.value?.event;
+    final detail = firstDetail?.value;
+    // El calendario trae más datos (deporte, colegio); el detalle, el
+    // marcador más reciente.
+    final fresh = detail?.event, cached = preview;
+    final event = cached == null || fresh == null
+        ? cached ?? fresh
+        : cached.copyWith(
+            live: fresh.live,
+            scoreUs: fresh.scoreUs ?? cached.scoreUs,
+            scoreThem: fresh.scoreThem ?? cached.scoreThem,
+            status: fresh.status,
+          );
+    final showHero = event != null && event.isMatch && event.hasResult;
 
     return Scaffold(
       appBar: AppBar(title: Text(event?.typeLabel ?? 'Actividad')),
@@ -50,10 +65,24 @@ class EventDetailScreen extends ConsumerWidget {
           }
         },
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
           children: [
+            if (showHero)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: ResultHero(
+                    event: event,
+                    shootoutUs: detail?.shootoutUs,
+                    shootoutThem: detail?.shootoutThem,
+                  ),
+                ),
+              )
+            else
+              const SizedBox(height: 16),
             if (event != null)
-              _Header(event: event, children: children)
+              _Header(event: event, children: children, showScore: !showHero)
             else if (firstDetail is AsyncError)
               ErrorView(
                 error: firstDetail!.error!,
@@ -84,10 +113,17 @@ class EventDetailScreen extends ConsumerWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.event, required this.children});
+  const _Header({
+    required this.event,
+    required this.children,
+    this.showScore = true,
+  });
 
   final CalendarEvent event;
   final List<Child> children;
+
+  /// Falso cuando el resultado ya se muestra en grande arriba.
+  final bool showScore;
 
   @override
   Widget build(BuildContext context) {
@@ -119,7 +155,7 @@ class _Header extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(sportIcon(sportCode), color: eventColor(e)),
+                SportBadge(code: sportCode, size: 32),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -145,10 +181,33 @@ class _Header extends StatelessWidget {
               const SizedBox(height: 8),
               const MessageBanner('Esta actividad se canceló.'),
             ],
-            if (e.hasResult) ...[
+            if (e.hasResult && showScore) ...[
               const SizedBox(height: 12),
-              _Score(event: e, teamName: teamName),
-            ] else if (e.isMatch && !e.isCancelled) ...[
+              _Score(
+                us: e.scoreUs!,
+                them: e.scoreThem!,
+                teamName: teamName,
+                opponent: e.opponentName,
+              ),
+            ] else if (e.isLive && !e.isCancelled) ...[
+              const SizedBox(height: 12),
+              const LivePill(dark: true),
+              const SizedBox(height: 8),
+              _Score(
+                us: e.live!.scoreUs,
+                them: e.live!.scoreThem,
+                teamName: teamName,
+                opponent: e.opponentName,
+              ),
+              if (e.live!.updatedAt != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Actualizado ${relativeTime(e.live!.updatedAt)}. '
+                  'El resultado final lo publica el coach.',
+                  style: text.bodySmall?.copyWith(color: PpdColors.muted),
+                ),
+              ],
+            ] else if (e.isMatch && !e.isCancelled && !e.hasResult) ...[
               const SizedBox(height: 8),
               Text(
                 'El resultado aparece cuando el coach publica la ficha.',
@@ -175,10 +234,17 @@ class _Header extends StatelessWidget {
 }
 
 class _Score extends StatelessWidget {
-  const _Score({required this.event, required this.teamName});
+  const _Score({
+    required this.us,
+    required this.them,
+    required this.teamName,
+    required this.opponent,
+  });
 
-  final CalendarEvent event;
+  final int us;
+  final int them;
   final String? teamName;
+  final String? opponent;
 
   @override
   Widget build(BuildContext context) {
@@ -201,9 +267,9 @@ class _Score extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('${event.scoreUs} – ${event.scoreThem}', style: style),
+            child: Text('$us – $them', style: style),
           ),
-          Expanded(child: Text(event.opponentName ?? 'Rival', maxLines: 2)),
+          Expanded(child: Text(opponent ?? 'Rival', maxLines: 2)),
         ],
       ),
     );
@@ -350,10 +416,20 @@ class _ChildData extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final s in d.stats!) _StatBox(name: s.name, value: s.value),
+              for (final s in d.stats!) StatBox(name: s.name, value: s.value),
             ],
           ),
-        ] else if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
+        ],
+        if (d.timeline.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Minuto a minuto',
+            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          for (final t in d.timeline) _TimelineRow(entry: t),
+        ],
+        if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
@@ -362,6 +438,53 @@ class _ChildData extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// «23'  Gol» con el color del tipo de jugada.
+class _TimelineRow extends StatelessWidget {
+  const _TimelineRow({required this.entry});
+
+  final TimelineEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = entry;
+    final (icon, color) = switch (t.type) {
+      'sub_in' => (Icons.arrow_upward, PpdColors.greenText),
+      'sub_out' => (Icons.arrow_downward, PpdColors.muted),
+      _ => (Icons.star_rounded, PpdColors.goldText),
+    };
+    final minute = t.minute == null ? '—' : "${t.minute}'";
+    return Semantics(
+      label: t.minute == null ? t.label : 'Minuto ${t.minute}: ${t.label}',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: PpdColors.hairline)),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 52,
+              child: Text(minute, style: PpdType.headline(26, color: color)),
+            ),
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                t.label,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -410,35 +533,6 @@ class _Field extends StatelessWidget {
           ),
           if (note != null && note!.isNotEmpty)
             Text(note!, style: text.bodySmall),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatBox extends StatelessWidget {
-  const _StatBox({required this.name, required this.value});
-
-  final String name;
-  final int value;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Container(
-      width: 96,
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-      decoration: BoxDecoration(
-        color: PpdColors.paper,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        children: [
-          Text(
-            '$value',
-            style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          Text(name, style: text.bodySmall, textAlign: TextAlign.center),
         ],
       ),
     );

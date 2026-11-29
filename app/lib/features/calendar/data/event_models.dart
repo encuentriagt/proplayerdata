@@ -48,6 +48,20 @@ abstract class EventOrganization with _$EventOrganization {
       _$EventOrganizationFromJson(json);
 }
 
+/// Marcador en vivo: lo publica el coach con «Notificar» durante el
+/// partido. Solo goles; no hay minuto.
+@freezed
+abstract class LiveScore with _$LiveScore {
+  const factory LiveScore({
+    @Default(0) int scoreUs,
+    @Default(0) int scoreThem,
+    String? updatedAt,
+  }) = _LiveScore;
+
+  factory LiveScore.fromJson(Map<String, dynamic> json) =>
+      _$LiveScoreFromJson(json);
+}
+
 /// Evento publicado (partido, entreno u otro).
 @freezed
 abstract class CalendarEvent with _$CalendarEvent {
@@ -74,6 +88,9 @@ abstract class CalendarEvent with _$CalendarEvent {
     Sport? sport,
     EventOrganization? organization,
     @Default(<EventChild>[]) List<EventChild> children,
+
+    /// null antes del primer «Notificar» o cuando ya hay resultado final.
+    LiveScore? live,
   }) = _CalendarEvent;
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) =>
@@ -83,6 +100,9 @@ abstract class CalendarEvent with _$CalendarEvent {
   bool get isTraining => type == 'training';
   bool get isCancelled => status == 'cancelled';
   bool get hasResult => scoreUs != null && scoreThem != null;
+
+  /// En juego con marcador publicado por el coach.
+  bool get isLive => live != null && !hasResult;
 
   String get typeLabel => switch (type) {
     'match' => 'Partido',
@@ -176,6 +196,7 @@ class ChildEventDetail {
     this.shootoutThem,
     this.childShotsTaken,
     this.childShotsScored,
+    this.timeline = const [],
   });
 
   final CalendarEvent event;
@@ -193,6 +214,9 @@ class ChildEventDetail {
   /// Penales del hijo en la tanda.
   final int? childShotsTaken;
   final int? childShotsScored;
+
+  /// Minuto a minuto del hijo (vacío hasta que se publique el resultado).
+  final List<TimelineEntry> timeline;
 
   bool get hasShootout => shootoutUs != null && shootoutThem != null;
 
@@ -222,6 +246,58 @@ class ChildEventDetail {
       shootoutThem: n(shootout?['score_them']),
       childShotsTaken: n(mine?['taken']),
       childShotsScored: n(mine?['scored']),
+      timeline: [
+        if (json['child_timeline'] is List)
+          for (final e in (json['child_timeline'] as List).whereType<Map>())
+            TimelineEntry.fromJson(Map<String, dynamic>.from(e)),
+      ]..sort(TimelineEntry.compare),
+    );
+  }
+}
+
+/// Una jugada del hijo en el minuto a minuto: una estadística (gol,
+/// asistencia, tarjeta…) o un cambio (entró / salió).
+class TimelineEntry {
+  const TimelineEntry({
+    required this.type,
+    this.minute,
+    this.period,
+    this.statCode,
+    this.statName,
+    this.value,
+  });
+
+  /// `stat`, `sub_in` o `sub_out`.
+  final String type;
+  final int? minute;
+  final int? period;
+  final String? statCode;
+  final String? statName;
+  final int? value;
+
+  String get label => switch (type) {
+    'sub_in' => 'Entró a la cancha',
+    'sub_out' => 'Salió de la cancha',
+    _ =>
+      (value ?? 1) > 1
+          ? '${statName ?? statCode ?? ''} ×$value'
+          : statName ?? statCode ?? '',
+  };
+
+  static int compare(TimelineEntry a, TimelineEntry b) {
+    final p = (a.period ?? 0).compareTo(b.period ?? 0);
+    return p != 0 ? p : (a.minute ?? 0).compareTo(b.minute ?? 0);
+  }
+
+  factory TimelineEntry.fromJson(Map<String, dynamic> json) {
+    int? n(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    return TimelineEntry(
+      type: '${json['type'] ?? 'stat'}',
+      minute: n(json['minute']),
+      period: n(json['period']),
+      statCode: json['stat_code'] as String?,
+      statName: json['stat_name'] as String?,
+      value: n(json['value']),
     );
   }
 }

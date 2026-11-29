@@ -102,6 +102,10 @@ class NotificationsRepository {
     () => _dio.post<Object?>('me/notifications/read', data: {'ids': ?ids}),
   );
 
+  /// Borra un aviso de la bandeja de esta cuenta.
+  Future<void> delete(int id) =>
+      guardApi(() => _dio.delete<Object?>('me/notifications/$id'));
+
   /// Registra el teléfono para recibir push (al entrar y si cambia el token).
   Future<void> registerDevice(String token) => guardApi(
     () => _dio.post<Object?>(

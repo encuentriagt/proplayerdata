@@ -26,7 +26,7 @@ describe('ficha del partido', () => {
   it('precarga a los convocados como "jugó" si aún no hay alineación', () => {
     const s = sheetFromEvent(event({ callups: [
       { player_id: 15, player_name: null, status: 'called', guardian_response: 'confirmed', responded_at: null },
-      { player_id: 18, player_name: null, status: 'reserve', guardian_response: 'pending', responded_at: null },
+      { player_id: 18, player_name: null, status: 'not_called', guardian_response: 'pending', responded_at: null },
     ] }), roster)
     expect(s.lineup[15].played).toBe(true)
     expect(s.lineup[18].played).toBe(false)

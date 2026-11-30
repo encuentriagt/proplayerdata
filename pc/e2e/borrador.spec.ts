@@ -30,7 +30,7 @@ test('Borrador: se guarda sin publicar, se ve gris con "No publicado", se edita 
   await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click()
 
   await expect(page.getByText('Borrador guardado. No se avisó a nadie')).toBeVisible()
-  expect(api.calls.find((c) => c.method === 'POST' && c.path.endsWith('/events'))?.body).toMatchObject({ publish: false, callups: [{ player_id: 15, status: 'called' }] })
+  expect(api.calls.find((c) => c.method === 'POST' && c.path.endsWith('/events'))?.body).toMatchObject({ publish: false, callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'not_called' }] })
   // La ficha no se puede llenar en borrador
   await page.getByRole('tab', { name: 'Ficha' }).click()
   await expect(page.getByText('Publique el partido para poder llenar la ficha.')).toBeVisible()
@@ -66,7 +66,7 @@ test('Publicar un borrador desde el detalle', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Publicar', exact: true })).toBeDisabled()
   await expect(page.getByText('Para publicar falta: al menos un convocado.')).toBeVisible()
   await page.getByRole('tab', { name: 'Convocatoria' }).click()
-  await page.getByRole('group', { name: 'Convocatoria de Ana López' }).getByRole('button', { name: 'Convocado' }).click()
+  await page.getByRole('group', { name: 'Convocatoria de Ana López' }).getByRole('button', { name: 'Convocado', exact: true }).click()
   await page.getByRole('button', { name: 'Guarde la convocatoria' }).click()
   await expect(page.getByText(/Convocatoria guardada/)).toBeVisible()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()

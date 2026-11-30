@@ -63,7 +63,7 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
   if (roster.isError) return <ErrorAlert error={roster.error} />
 
   // Se listan los convocados si hay convocatoria; si no, la plantilla activa (más quien ya tenga registro).
-  const calledIds = new Set(event.callups.map((c) => c.player_id))
+  const calledIds = new Set(event.callups.filter((c) => c.status === 'called').map((c) => c.player_id))
   const players = (roster.data ?? []).filter((p) => (calledIds.size ? calledIds.has(p.id) : p.active) || initial[p.id])
   if (!players.length) return <Empty>No hay jugadores para tomar asistencia.</Empty>
 

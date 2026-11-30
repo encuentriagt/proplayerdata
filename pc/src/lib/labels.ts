@@ -19,7 +19,7 @@ export const CHIP = {
 } as const
 export const EVENT_STATUS: Record<EventStatus, string> = { scheduled: 'Programado', finished: 'Finalizado', cancelled: 'Cancelado' }
 export const HOME_AWAY: Record<HomeAway, string> = { home: 'Local', away: 'Visita', neutral: 'Neutral' }
-export const CALLUP: Record<CallupStatus, string> = { called: 'Convocado', reserve: 'Reserva' }
+export const CALLUP: Record<CallupStatus, string> = { called: 'Convocado', not_called: 'No convocado' }
 export const GUARDIAN_RESPONSE: Record<GuardianResponse, { label: string; cls: string }> = {
   pending: { label: 'Pendiente', cls: 'bg-[#e6e4e3] text-ink' },
   confirmed: { label: 'Confirmado', cls: 'bg-ok-bg text-ok' },

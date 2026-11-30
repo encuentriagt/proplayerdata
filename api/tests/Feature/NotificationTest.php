@@ -47,6 +47,16 @@ class NotificationTest extends TestCase
         $this->assertSame(3, UserNotification::withTrashed()->count());
     }
 
+    public function test_contrasena_de_cuenta_demo_por_correo(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        $u = $this->makeUser('admin@demo.ppdguate.com');
+        $old = $u->password;
+        $this->artisan('ppd:demo-password', ['cuenta' => 'otro@x.test', '--send-to' => 'd@x.test'])->assertExitCode(1);
+        $this->artisan('ppd:demo-password', ['cuenta' => 'admin@demo.ppdguate.com', '--send-to' => 'd@x.test'])->assertExitCode(0);
+        $this->assertNotSame($old, $u->fresh()->password);
+    }
+
     public function test_comando_push_de_prueba(): void
     {
         $fake = new FakePush;

@@ -160,6 +160,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::post('events/{event}/publish', [EventController::class, 'publish'])->middleware('idempotent');
         Route::put('events/{event}/callups', [EventController::class, 'callups'])->middleware('idempotent');
         Route::put('events/{event}/attendance', [EventController::class, 'attendance'])->middleware('idempotent');
+        Route::post('events/{event}/lineup-notify', [EventController::class, 'lineupNotify'])->middleware('idempotent');
         Route::put('events/{event}/match-sheet', [EventController::class, 'matchSheet'])->middleware('idempotent');
 
         Route::get('invitations', [InvitationController::class, 'index']);

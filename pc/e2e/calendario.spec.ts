@@ -19,15 +19,17 @@ test('Calendario: un equipo, varios o todos los equipos', async ({ page }) => {
   await page.getByRole('button', { name: 'Ingresar' }).click()
   await expect(page.getByRole('heading', { name: /Hola/ })).toBeVisible()
 
-  await page.evaluate(async () => {
+  const d = await page.evaluate(async () => {
     const d = new Date(Date.now() - 6 * 3600e3 + 2 * 864e5).toISOString().slice(0, 10)
     for (const [team_id, location] of [[1, 'Cancha A'], [3, 'Cancha B'], [4, 'Cancha C']] as const) {
       await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ team_id, type: 'training', starts_at: `${d} 16:00`, location, publish: true, callups: [{ player_id: 15 }] }) })
     }
+    return d
   })
 
-  await page.goto('/colegio-demo/calendario?vista=lista')
+  // Se abre el mes del evento (a fin de mes, dos días después ya es el mes siguiente)
+  await page.goto(`/colegio-demo/calendario?vista=lista&fecha=${d}`)
   const lista = page.locator('main')
   const picker = page.getByRole('button', { name: /^Equipos:/ })
 

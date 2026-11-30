@@ -44,6 +44,13 @@ export function sheetFromEvent(ev: EventDetail, roster: RosterEntry[]): SheetSta
     ev.callups.filter((c) => c.status === 'called').forEach((c) => {
       if (lineup[c.player_id]) lineup[c.player_id].played = true
     })
+    // Titular o suplente marcado en la asistencia (v1.23): llena la ficha mientras no tenga alineación guardada.
+    ev.attendance.forEach((a) => {
+      const r = lineup[a.player_id]
+      if (!r || typeof a.is_starter !== 'boolean') return
+      r.played = true
+      r.is_starter = a.is_starter
+    })
   }
 
   const stats: StatTap[] = []

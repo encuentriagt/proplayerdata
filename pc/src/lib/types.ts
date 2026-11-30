@@ -233,7 +233,12 @@ export interface EventDetail extends PcEvent {
   sport: Sport & { positions: Position[]; stat_types: StatType[] }
   callups: { player_id: number; player_name: string | null; status: CallupStatus; guardian_response: GuardianResponse; responded_at: string | null }[]
   /** injury_acked_at: cuándo un padre tocó «Enterado» en el aviso urgente de lesión (API v1.20). */
-  attendance: { player_id: number; player_name: string | null; status: AttendanceStatus; note: string | null; injury_acked_at?: string | null }[]
+  attendance: { player_id: number; player_name: string | null; status: AttendanceStatus; note: string | null; injury_acked_at?: string | null
+    /** Titular (true) o suplente (false) en un partido; null sin marcar (v1.23). */
+    is_starter?: boolean | null
+    lineup_notified_at?: string | null
+    /** Marcado y aún no avisado a los padres, o cambió desde el último aviso. */
+    lineup_pending?: boolean }[]
   lineup: LineupEntry[]
   actions: MatchAction[]
   player_stats: { player_id: number; minutes_played: number | null; stats: Record<string, number> }[]

@@ -244,7 +244,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       const ev = evaluations[key]
       return ok(route, { sport_id: sid, attributes: ev?.attributes ?? null, updated_at: ev?.updated_at ?? null, catalog, can_edit: true })
     }
-    const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish|live-score))?$/)
+    const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish|live-score|lineup-notify))?$/)
     if (m) {
       const e = events[Number(m[1])]
       if (!e) return ok(route, null, 404)
@@ -274,8 +274,19 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
           ...r, player_name: null, note: r.note ?? null,
           // La lesión se avisa siempre; si sigue marcada igual, se conserva el «Enterado» del padre
           injury_acked_at: r.status === 'injured' && prevInjured.has(r.player_id) ? (old.get(r.player_id) as any)?.injury_acked_at ?? null : null,
+          ...lineupFields(e, old.get(r.player_id) as any, r),
         }))]
         return ok(route, { count: body.records.length })
+      }
+      if (m[2] === 'lineup-notify') {
+        if (e.type !== 'match' || e.is_draft || e.status === 'cancelled' || e.result_published_at) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'lineup_not_allowed', message: 'No se puede avisar la alineación de este partido.' } }) })
+        let notified = 0
+        let unchanged = 0
+        for (const a of e.attendance) {
+          if (typeof a.is_starter !== 'boolean') continue
+          if (a.lineup_pending) { notified++; a.lineup_pending = false; a.lineup_notified_at = '2026-11-29T09:30:00-06:00'; a.lineup_sent = a.is_starter } else unchanged++
+        }
+        return ok(route, { notified, unchanged, notified_at: '2026-11-29T09:30:00-06:00' })
       }
       if (m[2] === 'live-score') {
         if (e.is_draft || e.status === 'cancelled' || e.result_published_at) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'live_not_allowed', message: 'El marcador en vivo solo se puede notificar en partidos publicados y sin resultado final.' } }) })
@@ -314,4 +325,15 @@ function parseMultipart(raw: string): Record<string, string> {
     out[name] = part.slice(start + 4, part.lastIndexOf('\r\n'))
   }
   return out
+}
+
+/** Titular/suplente (v1.23): solo partidos con present/late; si no se envía se conserva; pendiente si cambió desde el último aviso. */
+function lineupFields(e: any, old: any, r: any) {
+  const allowed = e.type === 'match' && (r.status === 'present' || r.status === 'late')
+  const is_starter = !allowed ? null : r.is_starter !== undefined ? r.is_starter : old?.is_starter ?? null
+  const lineup_sent = old?.lineup_sent ?? null
+  return {
+    is_starter, lineup_sent, lineup_notified_at: old?.lineup_notified_at ?? null,
+    lineup_pending: typeof is_starter === 'boolean' && is_starter !== lineup_sent,
+  }
 }

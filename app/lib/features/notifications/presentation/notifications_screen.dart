@@ -336,6 +336,15 @@ class _KindIcon extends StatelessWidget {
         child: Icon(Icons.emoji_events_outlined, color: PpdColors.ink),
       ),
       'callup' => SportBadge(code: code),
+      'not_called' => const _Circle(
+        color: PpdColors.surface,
+        border: true,
+        child: Icon(Icons.person_off_outlined, color: PpdColors.muted),
+      ),
+      'callup_correction' => const _Circle(
+        color: PpdColors.cyan,
+        child: Icon(Icons.edit_note, color: PpdColors.onInk),
+      ),
       'lineup' => const _Circle(
         color: PpdColors.green,
         child: Icon(Icons.sports, color: PpdColors.onInk),

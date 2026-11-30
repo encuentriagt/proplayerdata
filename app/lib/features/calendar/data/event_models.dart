@@ -17,7 +17,14 @@ abstract class Callup with _$Callup {
 
   factory Callup.fromJson(Map<String, dynamic> json) => _$CallupFromJson(json);
 
-  String get statusLabel => status == 'reserve' ? 'Reserva' : 'Convocado';
+  /// `called`, `reserve` o `not_called` (el coach avisó que no va).
+  bool get isCalled => status != 'not_called';
+
+  String get statusLabel => switch (status) {
+    'reserve' => 'Reserva',
+    'not_called' => 'No convocado',
+    _ => 'Convocado',
+  };
 
   String get responseLabel => switch (response) {
     'confirmed' => 'Asistencia confirmada',
@@ -126,6 +133,10 @@ abstract class CalendarEvent with _$CalendarEvent {
 
   /// Hijos convocados (o en reserva) a este evento.
   List<EventChild> get calledChildren =>
+      children.where((c) => c.callup?.isCalled ?? false).toList();
+
+  /// Hijos con convocatoria avisada, convocados o no (para el calendario).
+  List<EventChild> get listedChildren =>
       children.where((c) => c.callup != null).toList();
 }
 

@@ -17,7 +17,7 @@ Color eventColor(CalendarEvent e) {
 
 /// Abre el detalle del evento con los hijos convocados.
 void openEvent(BuildContext context, CalendarEvent e) {
-  final ids = e.calledChildren.map((c) => c.childId).join(',');
+  final ids = e.listedChildren.map((c) => c.childId).join(',');
   context.push('/eventos/${e.id}?hijos=$ids', extra: e);
 }
 
@@ -35,7 +35,10 @@ class EventTile extends StatelessWidget {
     final e = event;
     final text = Theme.of(context).textTheme;
     final start = e.start;
-    final names = e.calledChildren.map((c) => c.firstName).join(', ');
+    final names = [
+      for (final c in e.listedChildren)
+        c.callup!.isCalled ? c.firstName : '${c.firstName} (no convocado)',
+    ].join(', ');
     final where = [
       e.organization?.name,
       e.sport?.name,

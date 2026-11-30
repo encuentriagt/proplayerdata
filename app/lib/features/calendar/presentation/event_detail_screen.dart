@@ -371,7 +371,9 @@ class _ChildData extends StatelessWidget {
         label: 'Convocatoria',
         value: d.callup == null
             ? 'No convocado'
-            : '${d.callup!.statusLabel} · ${d.callup!.responseLabel}',
+            : d.callup!.isCalled
+            ? '${d.callup!.statusLabel} · ${d.callup!.responseLabel}'
+            : d.callup!.statusLabel,
       ),
       if (d.attendance != null)
         _Field(

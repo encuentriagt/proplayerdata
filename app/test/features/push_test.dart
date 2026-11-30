@@ -125,6 +125,8 @@ void main() {
         'match_result',
         'live_score',
         'lineup',
+        'not_called',
+        'callup_correction',
       ]) {
         expect(pushRoute(d(k, ev)), '/eventos/100?hijos=21', reason: k);
       }

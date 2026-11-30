@@ -102,7 +102,7 @@ final class EventNotifier
     public function liveScore(Event $event, string $side, ?int $scorerId): int
     {
         $event->loadMissing('team');
-        $called = \App\Models\EventCallup::where('event_id', $event->id)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+        $called = \App\Models\EventCallup::where('event_id', $event->id)->called()->pluck('player_id')->map(fn ($i) => (int) $i)->all();
         if (! $called) {
             return 0;
         }
@@ -135,9 +135,7 @@ final class EventNotifier
         $event->loadMissing('team');
         $rows = \App\Models\Attendance::with('player')->where('event_id', $event->id)->whereNotNull('is_starter')
             ->whereIn('status', \App\Models\Attendance::ON_FIELD)->get();
-        $rival = $event->opponent_name ?: 'rival por confirmar';
-        $when = $event->starts_at ? str_replace('.', '', $event->starts_at->locale('es')->translatedFormat('D j \d\e M, H:i')) : 'hora por confirmar';
-        $body = implode(' · ', array_filter(["{$event->team->name} vs {$rival}", $when, $event->location]));
+        $body = $this->matchLine($event);
         $notified = 0;
         $unchanged = 0;
         foreach ($rows as $a) {
@@ -163,6 +161,73 @@ final class EventNotifier
         }
 
         return [$notified, $unchanged];
+    }
+
+    /** No convocado: aviso a sus padres una sola vez por partido («Ana no fue convocada»). */
+    public function notCalled(Event $event, array $playerIds): int
+    {
+        $event->loadMissing('team');
+        $sent = 0;
+        foreach (Player::whereIn('id', $playerIds)->get() as $p) {
+            $sent += $this->notifications->notify(
+                $this->guardiansOf([$p->id]), 'not_called', "event:{$event->id}:not_called:{$p->id}",
+                "{$p->first_name} no fue ".$this->gendered($p, 'convocado'), $this->matchLine($event),
+                $this->callupData($event, $p, false), $event->organization_id, $p->id,
+            );
+        }
+
+        return $sent;
+    }
+
+    /** Rectificación de convocatoria en un partido publicado. Devuelve cuántos padres se avisaron. */
+    public function callupCorrection(Event $event, array $playerIds, bool $nowCalled): int
+    {
+        if (! $playerIds) {
+            return 0;
+        }
+        $event->loadMissing('team');
+        $sent = 0;
+        foreach (Player::whereIn('id', $playerIds)->get() as $p) {
+            $what = $nowCalled ? 'ahora sí está '.$this->gendered($p, 'convocado') : 'ya no está '.$this->gendered($p, 'convocado');
+            $sent += $this->notifications->notify(
+                $this->guardiansOf([$p->id]), 'callup_correction', "event:{$event->id}:correction:{$p->id}:".now()->format('YmdHisu'),
+                "Rectificación: {$p->first_name} {$what}", $this->matchLine($event),
+                $this->callupData($event, $p, $nowCalled), $event->organization_id, $p->id,
+            );
+            if ($nowCalled) {
+                // Ya quedó avisado como convocado: la convocatoria normal no se repite.
+                foreach ($this->guardiansOf([$p->id]) as $uid) {
+                    DB::table('notification_logs')->insertOrIgnore(['user_id' => $uid, 'kind' => 'callup', 'ref_key' => "event:{$event->id}:player:{$p->id}", 'sent_at' => now()]);
+                }
+            }
+        }
+
+        return $sent;
+    }
+
+    private function callupData(Event $event, Player $p, bool $called): array
+    {
+        return ['event_id' => $event->id, 'team_id' => $event->team_id, 'player_id' => $p->id, 'child_name' => $p->first_name,
+            'called' => $called ? 'true' : 'false', 'team_name' => $event->team->name, 'opponent_name' => (string) $event->opponent_name,
+            'starts_at' => $event->starts_at?->toIso8601String(), 'location' => (string) $event->location];
+    }
+
+    /** «Sub-15 vs Liceo Norte · sáb 28 de nov, 10:00 · Campo Central» */
+    private function matchLine(Event $event): string
+    {
+        $rival = $event->opponent_name ?: 'rival por confirmar';
+        $when = $event->starts_at ? str_replace('.', '', $event->starts_at->locale('es')->translatedFormat('D j \d\e M, H:i')) : 'hora por confirmar';
+
+        return implode(' · ', array_filter(["{$event->team->name} vs {$rival}", $when, $event->location]));
+    }
+
+    private function gendered(Player $p, string $word): string
+    {
+        return match ($p->gender) {
+            'female' => substr($word, 0, -1).'a',
+            'male' => $word,
+            default => $word.'(a)',
+        };
     }
 
     /** Cambio de fecha/lugar o cancelación: a los padres de toda la plantilla activa. */
@@ -286,7 +351,7 @@ final class EventNotifier
         if (! $users) {
             return 0;
         }
-        $called = \App\Models\EventCallup::where('event_id', $event->id)->count();
+        $called = \App\Models\EventCallup::where('event_id', $event->id)->called()->count();
 
         return $this->notifications->notify(
             $users,

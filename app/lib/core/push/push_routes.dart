@@ -29,6 +29,7 @@ String? pushRoute(Map<String, String> data) {
     case 'attendance':
     case 'match_result':
     case 'live_score':
+    case 'lineup':
       if (event == null || event.isEmpty) return '/avisos';
       return child == null || child.isEmpty
           ? '/eventos/$event'

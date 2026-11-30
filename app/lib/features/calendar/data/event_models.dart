@@ -154,8 +154,14 @@ abstract class NamedStat with _$NamedStat {
 abstract class Attendance with _$Attendance {
   const Attendance._();
 
-  const factory Attendance({required String status, String? note}) =
-      _Attendance;
+  const factory Attendance({
+    required String status,
+    String? note,
+
+    /// Titular (true) o banca (false), solo si el coach ya lo avisó. null si
+    /// todavía no se avisó o si no asiste.
+    bool? isStarter,
+  }) = _Attendance;
 
   factory Attendance.fromJson(Map<String, dynamic> json) =>
       _$AttendanceFromJson(json);

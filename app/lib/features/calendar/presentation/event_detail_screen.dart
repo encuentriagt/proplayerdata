@@ -380,6 +380,13 @@ class _ChildData extends StatelessWidget {
           alert: d.attendance!.isInjury,
           note: d.attendance!.note,
         ),
+      // Alineación que el coach ya avisó (antes del partido). Después del
+      // partido lo dice «Participación».
+      if (d.played == null && d.attendance?.isStarter != null)
+        _Field(
+          label: 'Alineación',
+          value: d.attendance!.isStarter! ? 'Titular' : 'Suplente',
+        ),
       if (d.hasShootout)
         _Field(
           label: 'Penales',

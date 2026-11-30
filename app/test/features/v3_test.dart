@@ -258,6 +258,29 @@ void main() {
     ]);
   });
 
+  test('no convocado: sale en el calendario pero no cuenta como que juega', () {
+    final e = CalendarEvent.fromJson({
+      ..._match(),
+      'children': [
+        {
+          'child_id': 21,
+          'first_name': 'Ana',
+          'callup': {'status': 'not_called', 'response': null},
+        },
+        {
+          'child_id': 22,
+          'first_name': 'Luis',
+          'callup': {'status': 'called', 'response': null},
+        },
+      ],
+    });
+    expect(e.calledChildren.map((c) => c.firstName), ['Luis']);
+    expect(e.listedChildren.length, 2);
+    final ana = e.children.first.callup!;
+    expect(ana.isCalled, isFalse);
+    expect(ana.statusLabel, 'No convocado');
+  });
+
   test('marcador en vivo solo mientras no hay resultado final', () {
     final live = CalendarEvent.fromJson({
       ..._match(),

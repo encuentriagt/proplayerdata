@@ -83,6 +83,9 @@ class _MainShellState extends ConsumerState<MainShell>
     ref.invalidate(notificationsProvider);
     switch (m.kind) {
       case 'live_score' ||
+          'lineup' ||
+          'not_called' ||
+          'callup_correction' ||
           'match_result' ||
           'event_changed' ||
           'event_cancelled' ||

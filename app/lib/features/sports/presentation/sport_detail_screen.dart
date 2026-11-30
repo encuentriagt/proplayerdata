@@ -174,7 +174,7 @@ class _EventsTab extends ConsumerWidget {
     bool keep(CalendarEvent e) =>
         (matches ? e.isMatch : e.isTraining) &&
         (e.sport?.code ?? '') == summary.sport.code &&
-        e.calledChildren.any((c) => childIds.contains(c.childId));
+        e.listedChildren.any((c) => childIds.contains(c.childId));
 
     final now = DateTime.now();
     final events = (page.value?.events ?? const <CalendarEvent>[])

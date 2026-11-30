@@ -46,9 +46,10 @@ class CalendarFilter {
     type: type ?? this.type,
   );
 
-  /// Solo eventos en que algún hijo (o el elegido) está convocado.
+  /// Solo eventos con convocatoria avisada para algún hijo (o el elegido),
+  /// convocado o no («No convocado» se muestra en el evento).
   bool matches(CalendarEvent e) {
-    final called = e.calledChildren;
+    final called = e.listedChildren;
     if (called.isEmpty) return false;
     if (childId != null && !called.any((c) => c.childId == childId)) {
       return false;

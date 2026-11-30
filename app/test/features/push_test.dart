@@ -64,7 +64,12 @@ FakeApi _api() => FakeApi((r) {
         'meta': {},
       });
     case ('GET', 'app/children/21/events/100'):
-      return FakeResponse(200, {'data': _match()});
+      return FakeResponse(200, {
+        'data': {
+          ..._match(),
+          'attendance': {'status': 'present', 'is_starter': true},
+        },
+      });
     case ('GET', 'me/notifications'):
       return const FakeResponse(200, {
         'data': [],
@@ -119,6 +124,9 @@ void main() {
         'attendance',
         'match_result',
         'live_score',
+        'lineup',
+        'not_called',
+        'callup_correction',
       ]) {
         expect(pushRoute(d(k, ev)), '/eventos/100?hijos=21', reason: k);
       }
@@ -175,6 +183,29 @@ void main() {
     );
     expect(find.text('Partido'), findsWidgets);
     expect(find.text('Sub-12 vs Tigres'), findsWidgets);
+  });
+
+  testWidgets('aviso de alineación: abre el partido con «Titular»', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _api(),
+      FakePushService(
+        launch: const PushMessage(
+          title: 'Ana empieza de titular',
+          data: {
+            'kind': 'lineup',
+            'notification_id': '12',
+            'event_id': '100',
+            'player_id': '21',
+            'is_starter': 'true',
+          },
+        ),
+      ),
+    );
+    expect(find.text('Alineación'), findsOneWidget);
+    expect(find.text('Titular'), findsOneWidget);
   });
 
   testWidgets('aviso tocado de lesión: alerta y «Enterado» detiene la '

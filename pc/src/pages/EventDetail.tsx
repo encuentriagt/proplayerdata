@@ -164,7 +164,7 @@ export function EventDetailPage() {
 
       <ConfirmDialog open={confirmPublish} title="¿Publicar este partido?" confirmLabel="Publicar" busy={publish.isPending}
         onConfirm={() => publish.mutate()} onCancel={() => setConfirmPublish(false)}>
-        Aparecerá en la App y se avisará a los padres de los {e.callups.filter((c) => c.status === 'called').length} convocados.
+        Aparecerá en la App y se avisará a los padres de los {e.callups.filter((c) => c.status === 'called').length} convocados{e.type === 'match' && e.callups.some((c) => c.status === 'not_called') ? ` y de los ${e.callups.filter((c) => c.status === 'not_called').length} no convocados` : ''}.
         <ErrorAlert error={publish.error} />
       </ConfirmDialog>
       <ConfirmDialog open={confirm === 'cancel'} title="¿Cancelar esta actividad?" confirmLabel="Sí, cancelar" danger

@@ -115,7 +115,11 @@ export function EventFormPage() {
   const missingPublish = [!f.team_id && 'equipo', !startDate && 'fecha', !startTime && 'hora', !f.opponent_name.trim() && 'rival', called.length === 0 && 'al menos un convocado'].filter(Boolean) as string[]
   const missingTraining = [!f.team_id && 'equipo', !startDate && 'fecha', !startTime && 'hora', called.length === 0 && 'al menos un convocado'].filter(Boolean) as string[]
   const seriesPastNotice = 'La serie debe empezar hoy o después.'
-  const callupsBody = () => called.map((player_id) => ({ player_id, status: 'called' as const }))
+  // Partidos: toda la plantilla activa; sin marcar = No convocado (también se le avisa al publicar). Entrenos: solo convocados.
+  const callupsBody = () => isMatch
+    ? activePlayers.map((p) => ({ player_id: p.id, status: called.includes(p.id) ? 'called' as const : 'not_called' as const }))
+    : called.map((player_id) => ({ player_id, status: 'called' as const }))
+  const notCalled = isMatch ? activePlayers.filter((p) => !called.includes(p.id)).length : 0
 
   const qc = useQueryClient()
   const goToEvent = (ev: { id: number }, publish: boolean) =>
@@ -262,7 +266,7 @@ export function EventFormPage() {
         {withCallups && f.team_id && (
           <section aria-labelledby="convocar-h" className="rounded-2xl border border-black/10 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="convocar-h" className="font-bold">Convocatoria <span className="font-normal text-black/60">· {called.length} de {activePlayers.length}</span></h2>
+              <h2 id="convocar-h" className="font-bold">Convocatoria <span className="font-normal text-black/60">· {called.length} de {activePlayers.length}{isMatch && activePlayers.length > 0 && ` · ${notCalled} no convocado${notCalled === 1 ? '' : 's'}`}</span></h2>
               <button type="button" className="btn-secondary min-h-10" aria-expanded={showCallups} onClick={() => setShowCallups((v) => !v)}>
                 <Users className="size-4" aria-hidden /> {showCallups ? 'Ocultar jugadores' : 'Convocar jugadores'}
               </button>
@@ -297,7 +301,7 @@ export function EventFormPage() {
             <p className="mt-2 text-xs text-black/60">
               {isTraining
                 ? `Se avisa en la App a los padres de los convocados.${isSeries ? ' Los convocados aplican a todos los entrenos de la serie.' : ''}`
-                : 'Al publicar se avisa en la App a los padres de los convocados. En borrador no se avisa a nadie.'}
+                : 'Sin marcar = No convocado. Al publicar se avisa en la App a los padres de los convocados y también a los de los no convocados. En borrador no se avisa a nadie.'}
             </p>
           </section>
         )}

@@ -48,12 +48,12 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
 
   // Convocar
   await page.getByRole('tab', { name: 'Convocatoria' }).click()
-  await page.getByRole('group', { name: 'Convocatoria de Ana López' }).getByRole('button', { name: 'Convocado' }).click()
-  await page.getByRole('group', { name: 'Convocatoria de Luis Pérez' }).getByRole('button', { name: 'Reserva' }).click()
+  await page.getByRole('group', { name: 'Convocatoria de Ana López' }).getByRole('button', { name: 'Convocado', exact: true }).click()
+  await page.getByRole('group', { name: 'Convocatoria de Luis Pérez' }).getByRole('button', { name: 'No convocado', exact: true }).click()
   await page.getByRole('button', { name: 'Guarde la convocatoria' }).click()
   await expect(page.getByText(/Se avisó a los padres de 1 jugador\b/)).toBeVisible()
   const callups = api.calls.find((c) => c.path.endsWith('/callups'))!
-  expect(callups.body.players).toEqual([{ player_id: 15, status: 'called' }, { player_id: 18, status: 'reserve' }])
+  expect(callups.body.players).toEqual([{ player_id: 15, status: 'called' }, { player_id: 18, status: 'not_called' }])
 
   // Ficha del partido
   await page.getByRole('tab', { name: 'Ficha' }).click()
@@ -239,7 +239,7 @@ test('Nuevo partido: sin fin, condición ni título; convocar y "Crear partido y
   expect(post.body).not.toHaveProperty('home_away')
   expect(post.body).not.toHaveProperty('ends_at')
   // Crea y convoca en una sola llamada, publicado
-  expect(post.body).toMatchObject({ publish: true, callups: [{ player_id: 15, status: 'called' }] })
+  expect(post.body).toMatchObject({ publish: true, callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'not_called' }] })
   expect(post.headers['idempotency-key']).toBeTruthy()
   expect(api.calls.some((c) => c.method === 'PUT' && c.path.endsWith('/callups'))).toBe(false)
 })

@@ -196,7 +196,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         time_pending: !!body.time_pending, ends_at: null, location: body.location, opponent_name: body.opponent_name,
         home_away: body.home_away, status: 'scheduled', score_us: null, score_them: null, result_published_at: null, notes: body.notes,
         is_draft: body.publish === false, published_at: body.publish === false ? null : new Date().toISOString(),
-        sport, callups: (body.callups ?? []).map((c: any) => ({ player_id: c.player_id, player_name: null, status: c.status ?? 'called', guardian_response: 'pending', responded_at: null })),
+        sport, callups: (body.callups ?? []).map((c: any) => ({ player_id: c.player_id, player_name: null, status: c.status === 'not_called' ? 'not_called' : 'called', guardian_response: 'pending', responded_at: null })),
         attendance: [], lineup: [], actions: [], player_stats: [],
       }
       events[id] = e
@@ -259,9 +259,17 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       if (m[2] === 'publish' && !e.starts_at) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'validation_failed', message: 'Falta la fecha.' } }) })
       if (m[2] === 'publish') { e.is_draft = false; e.published_at ??= new Date().toISOString(); return ok(route, e) }
       if (m[2] === 'callups') {
-        const prev = new Set(e.callups.map((c: any) => c.player_id))
-        e.callups = body.players.map((p: any) => ({ player_id: p.player_id, player_name: null, status: p.status ?? 'called', guardian_response: 'pending', responded_at: null }))
-        return ok(route, { count: e.callups.length, newly_called: body.players.map((p: any) => p.player_id).filter((id: number) => !prev.has(id)) })
+        // v1.24: called | not_called (reserve cuenta como called). Rectificación en partidos publicados y por jugarse.
+        const prev = new Map<number, string>(e.callups.map((c: any) => [c.player_id, c.status]))
+        const norm = (st?: string) => (st === 'not_called' ? 'not_called' : 'called')
+        e.callups = body.players.map((p: any) => ({ player_id: p.player_id, player_name: null, status: norm(p.status), guardian_response: 'pending', responded_at: null }))
+        const now = new Map<number, string>(e.callups.map((c: any) => [c.player_id, c.status]))
+        const newly_called = [...now].filter(([id, st]) => st === 'called' && prev.get(id) !== 'called').map(([id]) => id)
+        const newly_not_called = [...now].filter(([id, st]) => st === 'not_called' && prev.get(id) === 'called').map(([id]) => id)
+        const removed = [...prev].filter(([id, st]) => st === 'called' && !now.has(id)).length
+        const rect = e.type === 'match' && !e.is_draft && new Date(e.starts_at).getTime() > Date.now()
+        const corrected = rect ? [...now].filter(([id, st]) => prev.has(id) && prev.get(id) !== st).length + removed : 0
+        return ok(route, { count: e.callups.length, called: [...now.values()].filter((st) => st === 'called').length, newly_called, newly_not_called, corrected })
       }
       if (m[2] === 'attendance') {
         // status null = quitar el registro (pedido al backend)

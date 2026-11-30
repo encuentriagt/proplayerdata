@@ -201,7 +201,8 @@ export interface PlayerReport {
   url: string
 }
 
-export type CallupStatus = 'called' | 'reserve'
+/** Convocado o No convocado (v1.24). `reserve` ya no existe: se migró a `called`. */
+export type CallupStatus = 'called' | 'not_called'
 export type GuardianResponse = 'pending' | 'confirmed' | 'declined'
 /** Asiste, No asiste (con aviso), Lesión, No justificado y Llegó tarde. */
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused' | 'injured'

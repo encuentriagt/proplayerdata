@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Mail;
  */
 class DemoPassword extends Command
 {
-    protected $signature = 'ppd:demo-password {cuenta : Correo de la cuenta demo} {--send-to= : Correo que recibe la contraseña} {--type=staff : staff | guardian}';
+    protected $signature = 'ppd:demo-password {cuenta : Correo de la cuenta demo} {--send-to= : Correo que recibe la contraseña} {--type=staff : staff | guardian} {--password-stdin : Usa la contraseña que llega por la entrada estándar}';
 
     protected $description = 'Cambia la contraseña de una cuenta demo y la envía por correo';
 
@@ -38,6 +38,14 @@ class DemoPassword extends Command
         }
 
         $pass = CreateOrganization::temporaryPassword();
+        if ($this->option('password-stdin')) {
+            $pass = trim((string) stream_get_contents(STDIN));
+            if (mb_strlen($pass) < 8) {
+                $this->error('La contraseña debe tener al menos 8 caracteres.');
+
+                return self::FAILURE;
+            }
+        }
         $html = '<p>Nueva contraseña de la cuenta de prueba de <b>ProPlayer Data</b>:</p>'
             .'<p>Correo: <b>'.e($email).'</b><br>Contraseña: <b>'.e($pass).'</b></p>'
             .'<p>La contraseña anterior ya no funciona. No la comparta por chat ni en GitHub.</p>';

@@ -66,6 +66,37 @@ class EventsTest extends TestCase
         $this->as($coach)->putJson($this->base."/events/{$id}/callups", ['players' => [['player_id' => $ajeno->id]]])->assertStatus(422);
     }
 
+    public function test_no_convocado_y_rectificacion(): void
+    {
+        ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();
+        GuardianPlayer::create(['user_id' => $papa->id, 'player_id' => $beto->id, 'verified_at' => now()]);
+        $k = fn ($kind) => UserNotification::where('user_id', $papa->id)->where('kind', $kind);
+        $base = ['team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->addDays(2)->setTime(10, 0)->toDateTimeString(), 'opponent_name' => 'Liceo Norte'];
+
+        // Borrador: nada; al publicar, convocatoria y «no fue convocado».
+        $id = $this->as($coach)->postJson($this->base.'/events', $base + ['publish' => false,
+            'callups' => [['player_id' => $ana->id, 'status' => 'called'], ['player_id' => $beto->id, 'status' => 'not_called']]])->assertCreated()->json('data.id');
+        $this->assertSame(0, UserNotification::count());
+        $this->as($coach)->postJson($this->base."/events/{$id}/publish")->assertOk();
+        $this->assertSame([1, 1], [$k('callup')->count(), $k('not_called')->count()]);
+        $this->assertSame('Beto no fue convocado(a)', $k('not_called')->value('title'));
+        $this->assertStringContainsString('vs Liceo Norte', $k('not_called')->value('body'));
+
+        // Rectificación: solo a quien cambió.
+        $url = $this->base."/events/{$id}/callups";
+        $this->as($coach)->putJson($url, ['players' => [['player_id' => $ana->id, 'status' => 'not_called'], ['player_id' => $beto->id, 'status' => 'called']]])
+            ->assertOk()->assertJsonPath('data.corrected', 2)->assertJsonPath('data.called', 1);
+        $titles = $k('callup_correction')->pluck('title')->sort()->values()->all();
+        $this->assertSame(['Rectificación: Ana ya no está convocado(a)', 'Rectificación: Beto ahora sí está convocado(a)'], $titles);
+        $this->as($coach)->putJson($url, ['players' => [['player_id' => $ana->id, 'status' => 'not_called'], ['player_id' => $beto->id, 'status' => 'called']]])
+            ->assertJsonPath('data.corrected', 0);
+        $this->assertSame([1, 1, 2], [$k('callup')->count(), $k('not_called')->count(), $k('callup_correction')->count()]);
+
+        // La App: el no convocado no puede confirmar y ve su estado.
+        $this->as($papa)->postJson("/api/app/children/{$ana->id}/events/{$id}/callup-response", ['response' => 'confirmed'])->assertStatus(422)->assertJsonPath('error.code', 'not_called');
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.callup.status', 'not_called');
+    }
+
     public function test_borrador_no_avisa_ni_aparece_en_la_app_hasta_publicar(): void
     {
         ['coach' => $coach, 'team' => $team, 'otro' => $otro, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();

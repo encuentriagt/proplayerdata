@@ -119,13 +119,13 @@ class EventController extends Controller
             'publish' => ['sometimes', 'boolean'],
             'callups' => ['sometimes', 'array', 'max:80'],
             'callups.*.player_id' => ['required', 'integer', 'distinct'],
-            'callups.*.status' => ['sometimes', Rule::in(['called', 'reserve'])],
+            'callups.*.status' => ['sometimes', Rule::in([...EventCallup::STATUSES, 'reserve'])],
             'notify' => ['sometimes', 'boolean'],
         ]));
         $team = Team::where('organization_id', $organization->id)->findOrFail($data['team_id']);
         $access->authorize($access->canWorkOnTeam($team));
         $publish = $data['publish'] ?? true;
-        $callups = $data['callups'] ?? null;
+        $callups = isset($data['callups']) ? EventCallup::normalize($data['callups']) : null;
         $trainingNotice = ($data['notify'] ?? false) && $data['type'] === 'training';
         unset($data['publish'], $data['callups'], $data['notify']);
         if ($callups !== null && ($bad = $this->notOnRoster($team->id, $callups))) {
@@ -134,7 +134,7 @@ class EventController extends Controller
         if ($publish) {
             // Sin publish explícito (flujo anterior: crear y luego convocar) solo se exige la fecha.
             $explicit = $request->has('publish');
-            if ($bad = $this->publishProblems($data['type'], $data['starts_at'] ?? null, $explicit ? ($data['opponent_name'] ?? null) : 'x', $explicit ? count($callups ?? []) : 1, (bool) ($data['time_pending'] ?? false))) {
+            if ($bad = $this->publishProblems($data['type'], $data['starts_at'] ?? null, $explicit ? ($data['opponent_name'] ?? null) : 'x', $explicit ? count(array_filter($callups ?? [], fn ($p) => ($p['status'] ?? 'called') === 'called')) : 1, (bool) ($data['time_pending'] ?? false))) {
                 return $bad;
             }
         }
@@ -151,7 +151,11 @@ class EventController extends Controller
             return $event;
         });
         if ($publish && $callups && $event->starts_at->isFuture()) {
-            $ids = array_map(fn ($p) => (int) $p['player_id'], $callups);
+            $ids = array_map(fn ($p) => (int) $p['player_id'], array_filter($callups, fn ($p) => ($p['status'] ?? 'called') === 'called'));
+            $notIds = array_map(fn ($p) => (int) $p['player_id'], array_filter($callups, fn ($p) => ($p['status'] ?? 'called') === 'not_called'));
+            if ($notIds && $event->type === 'match') {
+                $this->notifier->notCalled($event, $notIds);
+            }
             // Entreno con notify: un solo aviso por padre, sin nombres. Si no, el aviso de convocatoria de siempre.
             $trainingNotice ? $this->notifier->trainingsScheduled(collect([$event]), $ids, "event:{$event->id}") : $this->notifier->callups($event, $ids);
         }
@@ -213,11 +217,12 @@ class EventController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
             'callups' => ['required', 'array', 'min:1', 'max:80'],
             'callups.*.player_id' => ['required', 'integer', 'distinct'],
-            'callups.*.status' => ['sometimes', Rule::in(['called', 'reserve'])],
+            'callups.*.status' => ['sometimes', Rule::in([...EventCallup::STATUSES, 'reserve'])],
             'notify' => ['sometimes', 'boolean'],
         ]);
         $team = Team::where('organization_id', $organization->id)->findOrFail($data['team_id']);
         $access->authorize($access->canWorkOnTeam($team));
+        $data['callups'] = EventCallup::normalize($data['callups']);
         if ($bad = $this->notOnRoster($team->id, $data['callups'])) {
             return $bad;
         }
@@ -263,7 +268,7 @@ class EventController extends Controller
 
         $notified = 0;
         if ($data['notify'] ?? false) {
-            $notified = $this->notifier->trainingsScheduled($events, array_map(fn ($p) => (int) $p['player_id'], $data['callups']), "series:{$seriesId}");
+            $notified = $this->notifier->trainingsScheduled($events, array_map(fn ($p) => (int) $p['player_id'], array_filter($data['callups'], fn ($p) => ($p['status'] ?? 'called') === 'called')), "series:{$seriesId}");
         }
         Audit::log('event.series_created', $events->first(), ['series_id' => $seriesId, 'count' => $events->count(), 'team_id' => $team->id], $organization->id);
 
@@ -280,7 +285,7 @@ class EventController extends Controller
         if ($event->status === 'cancelled') {
             return ApiError::response('event_closed', 'La actividad está cancelada.', 422);
         }
-        if ($event->isDraft() && ($bad = $this->publishProblems($event->type, $event->starts_at, $event->opponent_name, EventCallup::where('event_id', $event->id)->count(), (bool) $event->time_pending))) {
+        if ($event->isDraft() && ($bad = $this->publishProblems($event->type, $event->starts_at, $event->opponent_name, EventCallup::where('event_id', $event->id)->called()->count(), (bool) $event->time_pending))) {
             return $bad;
         }
         $published = DB::transaction(function () use ($event) {
@@ -294,9 +299,13 @@ class EventController extends Controller
         });
         $event->refresh();
         if ($published) {
-            $called = EventCallup::where('event_id', $event->id)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+            $called = EventCallup::where('event_id', $event->id)->called()->pluck('player_id')->map(fn ($i) => (int) $i)->all();
             if ($called && $event->starts_at->isFuture()) {
                 $this->notifier->callups($event, $called);
+            }
+            $notCalled = EventCallup::where('event_id', $event->id)->where('status', 'not_called')->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+            if ($notCalled && $event->type === 'match' && $event->starts_at->isFuture()) {
+                $this->notifier->notCalled($event, $notCalled);
             }
             // Si ya había asistencia guardada en el borrador, se avisa ahora.
             $withAttendance = Attendance::where('event_id', $event->id)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
@@ -369,7 +378,7 @@ class EventController extends Controller
         $data = $request->validate([
             'players' => ['present', 'array', 'max:80'],
             'players.*.player_id' => ['required', 'integer', 'distinct'],
-            'players.*.status' => ['sometimes', Rule::in(['called', 'reserve'])],
+            'players.*.status' => ['sometimes', Rule::in([...EventCallup::STATUSES, 'reserve'])],
             'notify' => ['sometimes', 'boolean'],
         ]);
         $roster = TeamPlayer::where('team_id', $event->team_id)->where('active', true)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
@@ -378,22 +387,56 @@ class EventController extends Controller
             return ApiError::response('validation_failed', 'Hay jugadores que no están activos en el equipo.', 422);
         }
 
-        $previous = EventCallup::where('event_id', $event->id)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
-        DB::transaction(function () use ($event, $data, $ids) {
+        $before = EventCallup::where('event_id', $event->id)->pluck('status', 'player_id')->mapWithKeys(fn ($st, $pid) => [(int) $pid => $st])->all();
+        $after = [];
+        foreach (EventCallup::normalize($data['players']) as $p) {
+            $after[(int) $p['player_id']] = $p['status'];
+        }
+        DB::transaction(function () use ($event, $after, $ids) {
             EventCallup::where('event_id', $event->id)->whereNotIn('player_id', $ids ?: [0])->delete();
-            foreach ($data['players'] as $p) {
-                EventCallup::updateOrCreate(['event_id' => $event->id, 'player_id' => $p['player_id']], ['status' => $p['status'] ?? 'called']);
+            foreach ($after as $pid => $status) {
+                EventCallup::updateOrCreate(['event_id' => $event->id, 'player_id' => $pid], ['status' => $status]);
             }
         });
 
-        $new = array_values(array_diff($ids, $previous));
-        // En borrador se guarda sin avisar: el aviso sale al publicar.
-        if ($new && ! $event->isDraft() && ($data['notify'] ?? true) && $event->starts_at->isFuture()) {
-            $this->notifier->callups($event, $new);
+        $new = $newNot = $toCalled = $toNotCalled = [];
+        foreach ($after as $pid => $status) {
+            $prev = $before[$pid] ?? null;
+            if ($status === 'called' && $prev !== 'called') {
+                $prev === 'not_called' ? $toCalled[] = $pid : $new[] = $pid;
+            } elseif ($status === 'not_called' && $prev !== 'not_called') {
+                $prev === 'called' ? $toNotCalled[] = $pid : $newNot[] = $pid;
+            }
         }
-        Audit::log('event.callups_saved', $event, ['count' => count($ids)], $organization->id);
+        // Convocado antes y ahora quitado de la lista: también es «ya no está convocado».
+        foreach ($before as $pid => $prev) {
+            if ($prev === 'called' && ! isset($after[$pid])) {
+                $toNotCalled[] = $pid;
+            }
+        }
 
-        return response()->json(['data' => ['count' => count($ids), 'newly_called' => $new]]);
+        $corrected = 0;
+        // En borrador se guarda sin avisar: el aviso sale al publicar.
+        if (! $event->isDraft() && ($data['notify'] ?? true) && $event->starts_at->isFuture()) {
+            if ($new) {
+                $this->notifier->callups($event, $new);
+            }
+            if ($event->type === 'match') {
+                if ($newNot) {
+                    $this->notifier->notCalled($event, $newNot);
+                }
+                $corrected = $this->notifier->callupCorrection($event, $toCalled, true) + $this->notifier->callupCorrection($event, $toNotCalled, false);
+            } elseif ($toCalled) {
+                $this->notifier->callups($event, $toCalled);
+            }
+        }
+        Audit::log('event.callups_saved', $event, ['count' => count($ids), 'corrected' => $corrected], $organization->id);
+
+        return response()->json(['data' => [
+            'count' => count($ids), 'called' => count(array_keys($after, 'called', true)),
+            'newly_called' => array_values(array_merge($new, $toCalled)), 'newly_not_called' => array_values(array_merge($newNot, $toNotCalled)),
+            'corrected' => $corrected,
+        ]]);
     }
 
     /**

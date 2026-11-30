@@ -227,7 +227,7 @@ class ChildController extends Controller
         $event = $this->childEvent($player, $eventId);
 
         $callup = EventCallup::where('event_id', $event->id)->where('player_id', $player->id)->first();
-        if (! $callup) {
+        if (! $callup || $callup->status !== 'called') {
             return ApiError::response('not_called', 'Su hijo(a) no está convocado(a) para esta actividad.', 422);
         }
         if ($event->status !== 'scheduled' || $event->starts_at->isPast()) {

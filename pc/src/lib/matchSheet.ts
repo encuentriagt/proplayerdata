@@ -1,5 +1,5 @@
 // Lógica pura de la ficha del partido (sin React) para poder probarla con Vitest.
-import type { EventDetail, MatchAction, Position, RosterEntry, ShootoutKick, StatType } from './types'
+import type { EventDetail, MatchAction, Position, RosterEntry, ShootoutKick, Sport, StatType } from './types'
 
 export interface LineupRow {
   played: boolean
@@ -7,6 +7,8 @@ export interface LineupRow {
   sport_position_id: number | null
   jersey_number: number | null
   minutes_played: number | null
+  /** El coach escribió los minutos a mano: el cálculo automático no los toca. Solo vive en este dispositivo. */
+  minutes_manual?: boolean
 }
 
 export interface StatTap { stat_code: string; player_id: number; value: number; minute: number | null; period: number | null }
@@ -22,6 +24,8 @@ export interface SheetState {
   other: MatchAction[]
   /** Penales: se abren con "Se fueron a penales" cuando el marcador está empatado. */
   shootout: { on: boolean; them: number; kicks: ShootoutKick[] }
+  /** Duración del partido en minutos (de los periodos del deporte; se ajusta si hubo tiempo extra). Solo para calcular minutos. */
+  duration: number | null
 }
 
 export function emptyRow(r?: Pick<RosterEntry, 'jersey_number' | 'position'>): LineupRow {
@@ -64,7 +68,86 @@ export function sheetFromEvent(ev: EventDetail, roster: RosterEntry[]): SheetSta
   return {
     score_us: ev.score_us ?? 0, score_them: ev.score_them ?? 0, lineup, stats, subs, other,
     shootout: { on: !!so, them: so?.score_them ?? 0, kicks: so?.kicks ?? [] },
+    duration: matchLength(ev.sport),
   }
+}
+
+// ── Cambios y minutos jugados ───────────────────────────────────────────────
+
+/** Duración reglamentaria: periodos × minutos por periodo (null si el deporte no tiene reloj, p. ej. voleibol). */
+export function matchLength(sport: Pick<Sport, 'periods' | 'period_minutes'> | null | undefined): number | null {
+  return sport?.periods && sport.period_minutes ? sport.periods * sport.period_minutes : null
+}
+
+/** Quiénes están en la cancha justo antes del cambio `index` (titulares + cambios anteriores, en orden). */
+export function onFieldAt(s: SheetState, index: number): Set<number> {
+  const on = new Set(Object.entries(s.lineup).filter(([, r]) => r.played && r.is_starter).map(([id]) => Number(id)))
+  s.subs.slice(0, index).forEach((x) => {
+    if (x.out_id !== null) on.delete(x.out_id)
+    if (x.in_id !== null) on.add(x.in_id)
+  })
+  return on
+}
+
+/** Quiénes ya salieron antes del cambio `index` (sin cambios ilimitados no pueden volver a entrar). */
+export function wentOutBefore(s: SheetState, index: number): Set<number> {
+  return new Set(s.subs.slice(0, index).map((x) => x.out_id).filter((id): id is number => id !== null))
+}
+
+export interface PlayTime {
+  /** Tramos en la cancha: desde el minuto `from` hasta `to` (null = no se sabe cuándo terminó). */
+  segments: { from: number; to: number | null }[]
+  /** Suma de los tramos; null si falta la duración del partido para alguno. */
+  minutes: number | null
+}
+
+/**
+ * Minutos de cada jugador según titulares y cambios.
+ * Ej.: Mateo (titular) sale al 10 → 10'. Diego (titular) sale al 40 → 40'. Valeria entra al 40 en un partido de 80 → 40'.
+ * Los cambios sin minuto o sin jugadores no cuentan.
+ */
+export function playTimes(s: SheetState): Map<number, PlayTime> {
+  const out = new Map<number, PlayTime>()
+  const on = new Map<number, number>()
+  const seg = (id: number, from: number, to: number | null) => {
+    const t = out.get(id) ?? { segments: [], minutes: 0 }
+    t.segments.push({ from, to })
+    out.set(id, t)
+  }
+  Object.entries(s.lineup).forEach(([id, r]) => { if (r.played && r.is_starter) on.set(Number(id), 0) })
+  s.subs.forEach((x) => {
+    if (x.minute === null || x.in_id === null || x.out_id === null) return
+    const start = on.get(x.out_id)
+    if (start !== undefined) { seg(x.out_id, start, Math.max(start, x.minute)); on.delete(x.out_id) }
+    if (!on.has(x.in_id)) on.set(x.in_id, x.minute)
+  })
+  on.forEach((from, id) => seg(id, from, s.duration === null ? null : Math.max(from, s.duration)))
+  out.forEach((t) => {
+    t.minutes = t.segments.every((g) => g.to !== null) ? t.segments.reduce((n, g) => n + (g.to! - g.from), 0) : null
+  })
+  return out
+}
+
+/** Pone los minutos calculados en la alineación (salvo los que el coach escribió a mano) y marca "jugó" a quien entró. */
+export function withMinutes(s: SheetState): SheetState {
+  const times = playTimes(s)
+  if (!times.size) return s
+  const lineup = { ...s.lineup }
+  times.forEach((t, id) => {
+    const r = lineup[id] ?? emptyRow()
+    lineup[id] = { ...r, played: true, ...(r.minutes_manual || t.minutes === null ? {} : { minutes_played: t.minutes }) }
+  })
+  return { ...s, lineup }
+}
+
+/** Avisos de cambios mal llenados: fuera de orden o con minuto mayor a la duración. */
+export function subWarnings(s: SheetState): string[] {
+  const w: string[] = []
+  const mins = s.subs.map((x) => x.minute).filter((m): m is number => m !== null)
+  if (mins.some((m, i) => i > 0 && m < mins[i - 1])) w.push('Los cambios deben ir en orden: el minuto de cada cambio no puede ser menor que el del anterior.')
+  if (s.duration !== null && mins.some((m) => m > s.duration!)) w.push(`Hay un cambio después del minuto ${s.duration}. Ajuste la duración si hubo tiempo extra.`)
+  if (s.subs.some((x) => x.in_id !== null && x.out_id !== null && x.minute === null)) w.push('Falta el minuto en algún cambio: sin él no se pueden calcular los minutos.')
+  return w
 }
 
 /** Estadísticas que la PC no muestra en la ficha (lo pidió el colegio). Si ya existían, se conservan al guardar. */
@@ -223,6 +306,8 @@ export function loadDraft(slug: string, eventId: number): Draft | null {
     if (!d?.state?.lineup) return null
     // Borradores guardados antes de que existieran los penales
     d.state.shootout ??= { on: false, them: 0, kicks: [] }
+    // …y antes de la duración (se completa con la del deporte al recuperarlo)
+    if (d.state.duration === undefined) d.state.duration = null
     return d
   } catch {
     return null

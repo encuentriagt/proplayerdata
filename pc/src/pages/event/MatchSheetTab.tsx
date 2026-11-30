@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BellRing, ChevronDown, Minus, Plus, Target, Trash2 } from 'lucide-react'
+import { ArrowRight, BellRing, ChevronDown, Clock, Minus, Plus, Target, Trash2 } from 'lucide-react'
 import { useOrg } from '../../lib/org'
 import { usePcMutation, useRoster } from '../../lib/queries'
 import {
-  CONCEDED, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, shootoutUs, rivalScore, saveDraft, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes,
+  CONCEDED, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, onFieldAt, playTimes, shootoutUs, rivalScore, saveDraft, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
   type LineupRow, type SheetState,
 } from '../../lib/matchSheet'
 import { fmt } from '../../lib/dates'
@@ -77,8 +77,18 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   if (!players.length) return <Empty>El equipo no tiene jugadores activos.</Empty>
 
   const row = (id: number): LineupRow => state.lineup[id] ?? emptyRow(rosterById.get(id))
+  // Cambiar titulares (o quién jugó) recalcula los minutos; escribir minutos a mano los fija para ese jugador.
   const setRow = (id: number, patch: Partial<LineupRow>) =>
-    update((s) => ({ ...s, lineup: { ...s.lineup, [id]: { ...row(id), ...patch } } }))
+    update((s) => {
+      const next = { ...s, lineup: { ...s.lineup, [id]: { ...row(id), ...patch } } }
+      return 'is_starter' in patch || 'played' in patch ? withMinutes(next) : next
+    })
+  const setMinutes = (id: number, v: number | null, played = true) =>
+    setRow(id, { minutes_played: v, minutes_manual: v !== null, ...(played ? { played: true } : {}) })
+  const updateSubs = (fn: (s: SheetState) => SheetState) => update((s) => withMinutes(fn(s)))
+  const times = playTimes(state)
+  const starters = players.filter((p) => state.lineup[p.id]?.played && state.lineup[p.id]?.is_starter)
+  const warnings = subWarnings(state)
 
   return (
     <div className="flex flex-col gap-4 pb-28 lg:pb-0">
@@ -86,7 +96,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         <Alert tone="warning" title="Hay un borrador sin enviar en este dispositivo">
           Guardado el {fmt(draft.savedAt, "d 'de' MMM, HH:mm")}.
           <div className="mt-2 flex gap-2">
-            <button className="btn-primary min-h-9 text-sm" onClick={() => { touched.current = true; setState(draft.state); setDraftOffer(false) }}>Recuperar borrador</button>
+            <button className="btn-primary min-h-9 text-sm" onClick={() => { touched.current = true; setState({ ...draft.state, duration: draft.state.duration ?? matchLength(sport) }); setDraftOffer(false) }}>Recuperar borrador</button>
             <button className="btn-secondary min-h-9 text-sm" onClick={() => { clearDraft(slug, event.id); setDraftOffer(false) }}>Descartar</button>
           </div>
         </Alert>
@@ -169,7 +179,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                       </select>
                     </label>
                     <NumberInput label="Dorsal" value={r.jersey_number} max={999} onChange={(v) => setRow(p.id, { jersey_number: v })} />
-                    <NumberInput label="Minutos" value={r.minutes_played} max={600} onChange={(v) => setRow(p.id, { minutes_played: v, played: true })} />
+                    <NumberInput label="Minutos" value={r.minutes_played} max={600} onChange={(v) => setMinutes(p.id, v)} />
                   </div>
                 )}
 
@@ -225,10 +235,10 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-center gap-1.5">
                         <RoundButton kind="minus" label={`Restar minutos a ${p.full_name}`} disabled={!r.minutes_played}
-                          onClick={() => setRow(p.id, { minutes_played: Math.max(0, (r.minutes_played ?? 0) - 5) })} />
+                          onClick={() => setMinutes(p.id, Math.max(0, (r.minutes_played ?? 0) - 5), false)} />
                         <span className="num w-8 text-center text-xl">{r.minutes_played ?? 0}</span>
                         <RoundButton kind="plus" label={`Sumar minutos a ${p.full_name}`}
-                          onClick={() => setRow(p.id, { minutes_played: Math.min(600, (r.minutes_played ?? 0) + 5), played: true })} />
+                          onClick={() => setMinutes(p.id, Math.min(600, (r.minutes_played ?? 0) + 5))} />
                       </div>
                     </td>
                     {statTypes.map((t) => (
@@ -302,32 +312,54 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         </section>
       )}
 
-      {/* Cambios (opcional) */}
+      {/* Cambios: «Sale» solo quien está en la cancha; «Entra», el resto. Los minutos se calculan solos. */}
       <section aria-labelledby="subs-h" className="card p-4">
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 id="subs-h" className="title text-xl">Cambios <span className="text-sm font-normal normal-case not-italic text-black/50">(opcional)</span></h2>
-          <button className="btn-ghost text-sm" onClick={() => update((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: null }] }))}>
-            <Plus className="size-4" aria-hidden /> Agregar cambio
-          </button>
+          <div className="flex items-end gap-2">
+            <label className="text-sm">
+              <span className="label">Duración del partido (min)</span>
+              <input className="input w-28" type="number" inputMode="numeric" min={1} max={600} value={state.duration ?? ''}
+                onChange={(e) => { const v = e.target.value === '' ? null : Math.min(600, Math.max(1, Number(e.target.value) || 1)); updateSubs((s) => ({ ...s, duration: v })) }} />
+            </label>
+            <button className="btn-ghost text-sm" onClick={() => updateSubs((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: null }] }))}>
+              <Plus className="size-4" aria-hidden /> Agregar cambio
+            </button>
+          </div>
         </div>
+        {!starters.length && (
+          <p className="mb-2 text-sm text-warn-ink">Marque primero los titulares en «Jugadores»: son los que pueden salir en el primer cambio.</p>
+        )}
         {state.subs.length === 0 ? <p className="text-sm text-black/60">Sin cambios registrados.</p> : (
-          <ul className="space-y-2">
+          <ol className="space-y-2">
             {state.subs.map((sub, i) => {
-              const setSub = (patch: Partial<typeof sub>) => update((s) => ({ ...s, subs: s.subs.map((x, j) => (j === i ? { ...x, ...patch } : x)) }))
+              const setSub = (patch: Partial<typeof sub>) => updateSubs((s) => ({ ...s, subs: s.subs.map((x, j) => (j === i ? { ...x, ...patch } : x)) }))
+              const field = onFieldAt(state, i)
+              const out = wentOutBefore(state, i)
+              const canOut = players.filter((p) => field.has(p.id) || p.id === sub.out_id)
+              const canIn = players.filter((p) => p.id === sub.in_id || (!field.has(p.id) && (sport.unlimited_substitutions || !out.has(p.id))))
               return (
-                <li key={i} className="grid grid-cols-[1fr_1fr_5rem_auto] items-end gap-2">
-                  <PlayerSelect label="Entra" players={players} value={sub.in_id} onChange={(v) => setSub({ in_id: v })} />
-                  <PlayerSelect label="Sale" players={players} value={sub.out_id} onChange={(v) => setSub({ out_id: v })} />
-                  <NumberInput label="Min." value={sub.minute} max={600} onChange={(v) => setSub({ minute: v })} />
-                  <button className="btn-ghost px-2 text-red-700" aria-label="Quitar cambio" onClick={() => update((s) => ({ ...s, subs: s.subs.filter((_, j) => j !== i) }))}>
-                    <Trash2 className="size-5" aria-hidden />
-                  </button>
+                <li key={i} className="grid grid-cols-[1fr_auto_1fr] items-end gap-2 sm:grid-cols-[1fr_auto_1fr_5rem_auto]">
+                  <PlayerSelect label="Sale" players={canOut} value={sub.out_id} onChange={(v) => setSub({ out_id: v })}
+                    empty={canOut.length ? '—' : 'Nadie en la cancha'} />
+                  <ArrowRight className="mb-3.5 size-5 text-muted" aria-hidden />
+                  <PlayerSelect label="Entra" players={canIn} value={sub.in_id} onChange={(v) => setSub({ in_id: v })} />
+                  <div className="col-span-3 flex items-end gap-2 sm:col-span-2">
+                    <div className="flex-1 sm:w-20"><NumberInput label="Minuto" value={sub.minute} max={600} onChange={(v) => setSub({ minute: v })} /></div>
+                    <button className="btn-ghost px-2 text-red-700" aria-label={`Quitar cambio ${i + 1}`} onClick={() => updateSubs((s) => ({ ...s, subs: s.subs.filter((_, j) => j !== i) }))}>
+                      <Trash2 className="size-5" aria-hidden />
+                    </button>
+                  </div>
                 </li>
               )
             })}
-          </ul>
+          </ol>
         )}
+        {warnings.map((w) => <p key={w} className="mt-2 text-sm text-warn-ink">{w}</p>)}
       </section>
+
+      {/* Minutos jugados: resumen para el coach (se guardan con la ficha y la App se los muestra a los padres) */}
+      <MinutesSummary players={players.filter((p) => state.lineup[p.id]?.played)} lineup={state.lineup} times={times} duration={state.duration} />
 
       {/* Acciones fijas abajo para el celular */}
       {/* Celular: barra fija abajo. Escritorio: arriba a la derecha (diseño). */}
@@ -356,6 +388,40 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         )}
       </ConfirmDialog>
     </div>
+  )
+}
+
+/** Cuánto jugó cada uno: titular/entró, salió y minutos. */
+function MinutesSummary({ players, lineup, times, duration }: { players: RosterEntry[]; lineup: SheetState['lineup']; times: ReturnType<typeof playTimes>; duration: number | null }) {
+  if (!players.length) return null
+  const rows = players.map((p) => {
+    const r = lineup[p.id]
+    const t = times.get(p.id)
+    const detail = (t?.segments ?? []).map((g) => [
+      g.from === 0 ? 'Titular' : `Entró al ${g.from}'`,
+      g.to !== null && (duration === null || g.to < duration) ? `salió al ${g.to}'` : null,
+    ].filter(Boolean).join(', ')).join(' · ')
+    return { p, minutes: r?.minutes_played ?? null, manual: !!r?.minutes_manual, detail: detail || (r?.is_starter ? 'Titular' : 'Suplente') }
+  }).sort((a, b) => (b.minutes ?? -1) - (a.minutes ?? -1))
+  return (
+    <section aria-labelledby="minutes-h" className="card p-4">
+      <h2 id="minutes-h" className="title mb-1 flex items-center gap-2 text-xl"><Clock className="size-5" aria-hidden /> Minutos jugados</h2>
+      <p className="mb-3 text-sm text-muted">
+        Se calculan con los titulares, los cambios y la duración{duration ? ` (${duration}')` : ''}. Se guardan con la ficha y los padres los ven en la App.
+      </p>
+      <ul className="divide-y divide-line">
+        {rows.map(({ p, minutes, manual, detail }) => (
+          <li key={p.id} className="flex items-center gap-3 py-2">
+            <span className="num w-7 shrink-0 text-center text-lg">{p.jersey_number ?? '–'}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold">{p.full_name}</span>
+              <span className="block truncate text-xs text-muted">{detail}{manual && ' · escrito a mano'}</span>
+            </span>
+            <span className="num text-2xl" aria-label={`${p.full_name}: ${minutes ?? 'sin'} minutos`}>{minutes ?? '–'}<span className="text-base text-muted">'</span></span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -452,12 +518,12 @@ function NumberInput({ label, value, max, onChange }: { label: string; value: nu
   )
 }
 
-function PlayerSelect({ label, players, value, onChange }: { label: string; players: RosterEntry[]; value: number | null; onChange: (v: number | null) => void }) {
+function PlayerSelect({ label, players, value, onChange, empty = '—' }: { label: string; players: RosterEntry[]; value: number | null; onChange: (v: number | null) => void; empty?: string }) {
   return (
-    <label className="text-sm">
+    <label className="min-w-0 text-sm">
       <span className="label">{label}</span>
       <select className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
-        <option value="">—</option>
+        <option value="">{empty}</option>
         {players.map((p) => <option key={p.id} value={p.id}>{p.jersey_number !== null ? `#${p.jersey_number} ` : ''}{p.full_name}</option>)}
       </select>
     </label>

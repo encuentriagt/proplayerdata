@@ -1,4 +1,4 @@
-import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs } from './matchSheet'
+import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, type SheetState } from './matchSheet'
 import type { EventDetail, RosterEntry, StatType } from './types'
 
 const roster: RosterEntry[] = [
@@ -150,5 +150,54 @@ describe('ficha del partido', () => {
     expect(loadDraft('colegio-demo', 8)).toBeNull()
     clearDraft('colegio-demo', 7)
     expect(loadDraft('colegio-demo', 7)).toBeNull()
+  })
+})
+
+describe('cambios y minutos jugados', () => {
+  // Mateo (1) y Diego (2) titulares; Camila (3) y Valeria (4) suplentes. Partido de 80'.
+  const row = (starter: boolean) => ({ played: starter, is_starter: starter, sport_position_id: null, jersey_number: null, minutes_played: null })
+  const base = (): SheetState => ({
+    score_us: 0, score_them: 0, stats: [], other: [], shootout: { on: false, them: 0, kicks: [] }, duration: 80,
+    lineup: { 1: row(true), 2: row(true), 3: row(false), 4: row(false) },
+    subs: [{ out_id: 1, in_id: 3, minute: 10 }, { out_id: 2, in_id: 4, minute: 40 }],
+  })
+
+  it('cuenta los minutos con titulares, cambios y duración', () => {
+    const t = playTimes(base())
+    expect(t.get(1)!.minutes).toBe(10) // Mateo sale al 10
+    expect(t.get(2)!.minutes).toBe(40) // Diego sale al 40
+    expect(t.get(3)!.minutes).toBe(70) // Camila entra al 10
+    expect(t.get(4)!.minutes).toBe(40) // Valeria entra al 40
+  })
+
+  it('«Sale» solo tiene a quien está en la cancha y «Entra» al resto', () => {
+    const s = base()
+    expect([...onFieldAt(s, 0)].sort()).toEqual([1, 2])
+    expect([...onFieldAt(s, 1)].sort()).toEqual([2, 3])
+    expect([...wentOutBefore(s, 1)]).toEqual([1])
+  })
+
+  it('pone los minutos en la alineación, marca jugó a quien entró y respeta los escritos a mano', () => {
+    const s = base()
+    s.lineup[2].minutes_played = 35
+    s.lineup[2].minutes_manual = true
+    const next = withMinutes(s)
+    expect(next.lineup[1].minutes_played).toBe(10)
+    expect(next.lineup[2].minutes_played).toBe(35)
+    expect(next.lineup[3]).toMatchObject({ played: true, is_starter: false, minutes_played: 70 })
+  })
+
+  it('sin duración, quien termina en la cancha queda sin minutos calculados', () => {
+    const s = { ...base(), duration: null }
+    expect(playTimes(s).get(1)!.minutes).toBe(10)
+    expect(playTimes(s).get(3)!.minutes).toBeNull()
+  })
+
+  it('avisa cambios fuera de orden o sin minuto', () => {
+    const s = base()
+    s.subs = [{ out_id: 1, in_id: 3, minute: 40 }, { out_id: 2, in_id: 4, minute: 10 }, { out_id: 3, in_id: 1, minute: null }]
+    const w = subWarnings(s)
+    expect(w.some((x) => x.includes('en orden'))).toBe(true)
+    expect(w.some((x) => x.includes('Falta el minuto'))).toBe(true)
   })
 })

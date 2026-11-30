@@ -121,6 +121,46 @@ class EventsTest extends TestCase
         $this->as($coach)->postJson($this->base."/events/{$id}/publish")->assertOk();
     }
 
+    public function test_titular_en_asistencia_y_avisar_alineacion(): void
+    {
+        ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();
+        $id = $this->as($coach)->postJson($this->base.'/events', [
+            'team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->addHour()->toDateTimeString(), 'opponent_name' => 'Liceo Norte',
+            'location' => 'Campo Central', 'publish' => false, 'callups' => [['player_id' => $ana->id], ['player_id' => $beto->id]],
+        ])->json('data.id');
+        $url = $this->base."/events/{$id}";
+        $lin = fn () => UserNotification::where('user_id', $papa->id)->where('kind', 'lineup');
+
+        $this->as($coach)->putJson("$url/attendance", ['records' => [
+            ['player_id' => $ana->id, 'status' => 'present', 'is_starter' => true],
+            ['player_id' => $beto->id, 'status' => 'excused', 'is_starter' => true],
+        ]])->assertOk();
+        $att = collect($this->as($coach)->getJson($url)->json('data.attendance'))->keyBy('player_id');
+        $this->assertTrue($att[$ana->id]['is_starter']);
+        $this->assertNull($att[$beto->id]['is_starter']); // no asiste: se limpia
+        $this->assertTrue($att[$ana->id]['lineup_pending']);
+
+        // Borrador: no se puede avisar.
+        $this->as($coach)->postJson("$url/lineup-notify")->assertStatus(422)->assertJsonPath('error.code', 'lineup_not_allowed');
+        $this->as($coach)->postJson("$url/publish")->assertOk();
+        $this->as($coach)->postJson("$url/lineup-notify")->assertOk()->assertJsonPath('data.notified', 1)->assertJsonPath('data.unchanged', 0);
+        $this->assertSame('Ana empieza de titular', $lin()->value('title'));
+        $this->assertStringContainsString('Liceo Norte', $lin()->value('body'));
+        $this->assertStringContainsString('Campo Central', $lin()->value('body'));
+
+        // Repetir sin cambios: nadie; al cambiar, solo el que cambió.
+        $this->as($coach)->postJson("$url/lineup-notify")->assertJsonPath('data.notified', 0)->assertJsonPath('data.unchanged', 1);
+        $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'late', 'is_starter' => false]]])->assertOk();
+        $this->as($coach)->postJson("$url/lineup-notify")->assertJsonPath('data.notified', 1);
+        $this->assertSame('Cambio: Ana ahora empieza en la banca', $lin()->latest('id')->value('title'));
+
+        // La App ve lo avisado.
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.attendance.is_starter', false);
+        // Guardar sin is_starter conserva la marca.
+        $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present']]])->assertOk();
+        $this->assertFalse(collect($this->as($coach)->getJson($url)->json('data.attendance'))->firstWhere('player_id', $ana->id)['is_starter']);
+    }
+
     public function test_asistencia_lesion_quitar_y_avisos(): void
     {
         ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();

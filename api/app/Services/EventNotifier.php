@@ -126,6 +126,45 @@ final class EventNotifier
         return $sent + $this->notifications->notify($others, 'live_score', $ref, $title, $score, $base, $event->organization_id);
     }
 
+    /**
+     * Alineación: un aviso por jugador marcado titular/suplente que aún no se avisó o que cambió.
+     * Devuelve [jugadores avisados, sin cambios].
+     */
+    public function lineup(Event $event): array
+    {
+        $event->loadMissing('team');
+        $rows = \App\Models\Attendance::with('player')->where('event_id', $event->id)->whereNotNull('is_starter')
+            ->whereIn('status', \App\Models\Attendance::ON_FIELD)->get();
+        $rival = $event->opponent_name ?: 'rival por confirmar';
+        $when = $event->starts_at ? str_replace('.', '', $event->starts_at->locale('es')->translatedFormat('D j \d\e M, H:i')) : 'hora por confirmar';
+        $body = implode(' · ', array_filter(["{$event->team->name} vs {$rival}", $when, $event->location]));
+        $notified = 0;
+        $unchanged = 0;
+        foreach ($rows as $a) {
+            if ($a->lineup_notified_starter === $a->is_starter) {
+                $unchanged++;
+
+                continue;
+            }
+            $name = $a->player?->first_name ?? 'Su hijo';
+            $what = $a->is_starter ? 'empieza de titular' : 'empieza en la banca';
+            $title = $a->lineup_notified_starter === null ? "{$name} {$what}" : "Cambio: {$name} ahora {$what}";
+            $this->notifications->notify(
+                $this->guardiansOf([$a->player_id]), 'lineup',
+                "event:{$event->id}:lineup:{$a->player_id}:".now()->format('YmdHisu'),
+                $title, $body,
+                ['event_id' => $event->id, 'team_id' => $event->team_id, 'player_id' => $a->player_id, 'child_name' => $name,
+                    'is_starter' => $a->is_starter ? 'true' : 'false', 'team_name' => $event->team->name, 'opponent_name' => (string) $event->opponent_name,
+                    'starts_at' => $event->starts_at?->toIso8601String(), 'location' => (string) $event->location],
+                $event->organization_id, $a->player_id,
+            );
+            $a->forceFill(['lineup_notified_starter' => $a->is_starter, 'lineup_notified_at' => now()])->save();
+            $notified++;
+        }
+
+        return [$notified, $unchanged];
+    }
+
     /** Cambio de fecha/lugar o cancelación: a los padres de toda la plantilla activa. */
     public function changed(Event $event, bool $cancelled): void
     {

@@ -94,6 +94,8 @@ class EventController extends Controller
         $data['attendance'] = $event->attendances->map(fn ($a) => [
             'player_id' => $a->player_id, 'player_name' => $a->player?->fullName(), 'status' => $a->status, 'note' => $a->note,
             'injury_acked_at' => $a->status === 'injured' ? $acks->get($a->player_id)?->min('acked_at')?->toIso8601String() : null,
+            'is_starter' => $a->is_starter, 'lineup_notified_at' => $a->lineup_notified_at?->toIso8601String(),
+            'lineup_pending' => $a->is_starter !== null && $a->is_starter !== $a->lineup_notified_starter,
         ])->values();
         $data['lineup'] = $event->lineup->map(fn ($l) => [
             'player_id' => $l->player_id, 'player_name' => $l->player?->fullName(), 'is_starter' => $l->is_starter,
@@ -406,6 +408,7 @@ class EventController extends Controller
             'records.*.player_id' => ['required', 'integer', 'distinct'],
             'records.*.status' => ['present', 'nullable', Rule::in(Attendance::STATUSES)],
             'records.*.note' => ['nullable', 'string', 'max:200'],
+            'records.*.is_starter' => ['sometimes', 'nullable', 'boolean'],
         ]);
         $roster = TeamPlayer::where('team_id', $event->team_id)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
         foreach ($data['records'] as $r) {
@@ -424,10 +427,14 @@ class EventController extends Controller
 
                     continue;
                 }
-                Attendance::updateOrCreate(
-                    ['event_id' => $event->id, 'player_id' => $pid],
-                    ['status' => $r['status'], 'note' => $r['note'] ?? null, 'recorded_by' => $access->user->id],
-                );
+                $values = ['status' => $r['status'], 'note' => $r['note'] ?? null, 'recorded_by' => $access->user->id];
+                // Titular/suplente: solo partidos y solo si asiste o llegó tarde; con otro estado se limpia solo.
+                if ($event->type !== 'match' || ! in_array($r['status'], Attendance::ON_FIELD, true)) {
+                    $values['is_starter'] = null;
+                } elseif (array_key_exists('is_starter', $r)) {
+                    $values['is_starter'] = $r['is_starter'];
+                }
+                Attendance::updateOrCreate(['event_id' => $event->id, 'player_id' => $pid], $values);
                 if (($before[$pid] ?? null) !== $r['status']) {
                     $changed[] = $pid;
                 }
@@ -444,6 +451,23 @@ class EventController extends Controller
         Audit::log('event.attendance_saved', $event, ['count' => count($data['records']), 'changed' => count($changed)], $organization->id);
 
         return response()->json(['data' => ['count' => count($data['records']), 'changed' => count($changed), 'notified' => $notified]]);
+    }
+
+    /**
+     * «Avisar alineación»: a los padres de cada jugador marcado titular o suplente en la asistencia.
+     * Repetirlo avisa solo a quien cambió desde el último aviso.
+     */
+    public function lineupNotify(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
+    {
+        $access->authorize($access->canWorkOnTeam($event->team));
+        if ($event->type !== 'match' || $event->isDraft() || $event->status === 'cancelled' || $event->result_published_at !== null) {
+            return ApiError::response('lineup_not_allowed', 'Solo se avisa la alineación de partidos publicados, no cancelados y sin resultado final.', 422);
+        }
+        [$notified, $unchanged] = $this->notifier->lineup($event);
+        $at = now();
+        Audit::log('event.lineup_notified', $event, ['notified' => $notified, 'unchanged' => $unchanged], $organization->id);
+
+        return response()->json(['data' => ['notified' => $notified, 'unchanged' => $unchanged, 'notified_at' => $at->toIso8601String()]]);
     }
 
     /** Ficha del partido al final. publish=true marca el partido como finalizado y avisa a los padres. */

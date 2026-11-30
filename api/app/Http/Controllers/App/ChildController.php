@@ -196,7 +196,8 @@ class ChildController extends Controller
 
         return response()->json(['data' => array_merge($this->publicEvent($event), [
             'callup' => $callup ? ['status' => $callup->status, 'response' => $callup->guardian_response] : null,
-            'attendance' => $att ? ['status' => $att->status, 'note' => $att->note] : null,
+            // is_starter: lo que el coach ya avisó con «Avisar alineación» (no lo provisional).
+            'attendance' => $att ? ['status' => $att->status, 'note' => $att->note, 'is_starter' => in_array($att->status, Attendance::ON_FIELD, true) ? $att->lineup_notified_starter : null] : null,
             'child_played' => $lineup ? ['is_starter' => $lineup->is_starter, 'minutes_played' => $lineup->minutes_played] : null,
             // Minuto a minuto del hijo (solo con resultado publicado): goles, asistencias, tarjetas, cambios…
             'child_timeline' => $event->result_published_at ? \App\Models\MatchAction::with('statType')->where('event_id', $event->id)

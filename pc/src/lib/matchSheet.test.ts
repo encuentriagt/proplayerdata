@@ -1,4 +1,4 @@
-import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, type SheetState } from './matchSheet'
+import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, saveSub, subError, type SheetState } from './matchSheet'
 import type { EventDetail, RosterEntry, StatType } from './types'
 
 const roster: RosterEntry[] = [
@@ -199,5 +199,41 @@ describe('cambios y minutos jugados', () => {
     const w = subWarnings(s)
     expect(w.some((x) => x.includes('en orden'))).toBe(true)
     expect(w.some((x) => x.includes('Falta el minuto'))).toBe(true)
+  })
+})
+
+describe('Guardar cambio', () => {
+  const row = (starter: boolean) => ({ played: starter, is_starter: starter, sport_position_id: null, jersey_number: null, minutes_played: null })
+  const base = (): SheetState => ({
+    score_us: 0, score_them: 0, stats: [], other: [], shootout: { on: false, them: 0, kicks: [] }, duration: 90,
+    lineup: { 1: row(true), 2: row(true), 3: row(false), 4: row(false) },
+    subs: [{ out_id: 2, in_id: 3, minute: 25 }, { out_id: 1, in_id: 4, minute: 70, saved: false }],
+  })
+
+  it('un cambio sin guardar no cuenta para los minutos ni se envía', () => {
+    const s = base()
+    expect(playTimes(s).get(1)!.minutes).toBe(90)
+    expect(playTimes(s).has(4)).toBe(false)
+    expect(toPayload(s, false).actions.filter((a) => a.type === 'sub_in')).toHaveLength(1)
+  })
+
+  it('al guardarlo cuenta: el que sale suma hasta su minuto y el que entra hasta el final', () => {
+    const s = saveSub(base(), 1)
+    expect(s.lineup[1].minutes_played).toBe(70)
+    expect(s.lineup[4]).toMatchObject({ played: true, minutes_played: 20 })
+    expect(s.lineup[3].minutes_played).toBe(65)
+  })
+
+  it('no deja guardar cambios imposibles', () => {
+    const s = base()
+    expect(subError(s, 1)).toBeNull()
+    s.subs[1] = { out_id: 2, in_id: 4, minute: 70, saved: false }
+    expect(subError(s, 1)).toBe('Quien sale debe estar en la cancha.')
+    s.subs[1] = { out_id: 1, in_id: 3, minute: 70, saved: false }
+    expect(subError(s, 1)).toBe('Quien entra ya está en la cancha.')
+    s.subs[1] = { out_id: 1, in_id: 4, minute: 10, saved: false }
+    expect(subError(s, 1)).toMatch(/último cambio guardado \(25'\)/)
+    s.subs[1] = { out_id: 1, in_id: 4, minute: 95, saved: false }
+    expect(subError(s, 1)).toMatch(/pasa la duración/)
   })
 })

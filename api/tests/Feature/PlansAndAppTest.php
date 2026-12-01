@@ -132,6 +132,16 @@ class PlansAndAppTest extends TestCase
             ->assertJsonPath('data.callup.response', 'confirmed')
             ->assertJsonMissingPath('data.callups'); // no ve la lista de otros
         $this->as($coach)->getJson($this->base."/events/{$id}")->assertJsonPath('data.callups.0.guardian_response', 'confirmed');
+
+        // Transporte: bus / carro / otro (con texto). «Otro» sin texto → 422; «No asiste» lo borra.
+        $url = "/api/app/children/{$ana->id}/events/{$id}/callup-response";
+        $this->as($papa)->postJson($url, ['response' => 'confirmed', 'transport_to' => 'other'])->assertStatus(422);
+        $this->as($papa)->postJson($url, ['response' => 'confirmed', 'transport_to' => 'bus', 'transport_from' => 'other', 'transport_from_other' => ' Con la abuela '])
+            ->assertOk()->assertJsonPath('data.transport_to', 'bus')->assertJsonPath('data.transport_from_other', 'Con la abuela');
+        $c = collect($this->as($coach)->getJson($this->base."/events/{$id}")->json('data.callups'))->firstWhere('player_id', $ana->id);
+        $this->assertSame(['bus', null, 'other', 'Con la abuela'], [$c['transport_to'], $c['transport_to_other'], $c['transport_from'], $c['transport_from_other']]);
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.callup.transport_from', 'other');
+        $this->as($papa)->postJson($url, ['response' => 'declined', 'transport_to' => 'car'])->assertOk()->assertJsonPath('data.transport_to', null)->assertJsonPath('data.transport_from', null);
     }
 
     public function test_estadisticas_del_hijo_limitadas_en_gratis(): void

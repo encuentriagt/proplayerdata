@@ -87,6 +87,8 @@ class EventController extends Controller
         $data['callups'] = $event->callups->map(fn ($c) => [
             'player_id' => $c->player_id, 'player_name' => $c->player?->fullName(), 'status' => $c->status,
             'guardian_response' => $c->guardian_response, 'responded_at' => $c->responded_at?->toIso8601String(),
+            'transport_to' => $c->transport_to, 'transport_to_other' => $c->transport_to_other,
+            'transport_from' => $c->transport_from, 'transport_from_other' => $c->transport_from_other,
         ])->values();
         // Lesión: si algún padre ya tocó "Enterado" en la App.
         $acks = \App\Models\UserNotification::withTrashed()->where('kind', 'injury')->where('data->event_id', (string) $event->id)

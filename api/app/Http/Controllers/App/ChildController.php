@@ -88,7 +88,7 @@ class ChildController extends Controller
 
         return response()->json([
             'data' => $events->map(fn (Event $e) => array_merge($this->publicEvent($e), [
-                'callup' => ($c = $callups->get($e->id)) ? ['status' => $c->status, 'response' => $c->guardian_response] : null,
+                'callup' => ($c = $callups->get($e->id)) ? ['status' => $c->status] + $c->responsePayload() : null,
             ]))->values(),
             'meta' => ['plan_level' => $level, 'history_limited' => $limited],
         ]);
@@ -151,7 +151,7 @@ class ChildController extends Controller
                     $c = $callups->get($e->id.':'.$i['player']->id)?->first();
 
                     return ['child_id' => $i['player']->id, 'first_name' => $i['player']->first_name,
-                        'callup' => $c ? ['status' => $c->status, 'response' => $c->guardian_response] : null];
+                        'callup' => $c ? ['status' => $c->status] + $c->responsePayload() : null];
                 })->values()->all(),
             ]);
         }
@@ -195,7 +195,7 @@ class ChildController extends Controller
         $stat = PlayerEventStat::where('event_id', $event->id)->where('player_id', $player->id)->first();
 
         return response()->json(['data' => array_merge($this->publicEvent($event), [
-            'callup' => $callup ? ['status' => $callup->status, 'response' => $callup->guardian_response] : null,
+            'callup' => $callup ? ['status' => $callup->status] + $callup->responsePayload() : null,
             // is_starter: lo que el coach ya avisó con «Avisar alineación» (no lo provisional).
             'attendance' => $att ? ['status' => $att->status, 'note' => $att->note, 'is_starter' => in_array($att->status, Attendance::ON_FIELD, true) ? $att->lineup_notified_starter : null] : null,
             'child_played' => $lineup ? ['is_starter' => $lineup->is_starter, 'minutes_played' => $lineup->minutes_played] : null,
@@ -223,7 +223,13 @@ class ChildController extends Controller
     public function respondCallup(Request $request, Player $player, int $eventId): JsonResponse
     {
         $this->authorizeChild($request, $player);
-        $data = $request->validate(['response' => ['required', Rule::in(['confirmed', 'declined'])]]);
+        $data = $request->validate([
+            'response' => ['required', Rule::in(['confirmed', 'declined'])],
+            'transport_to' => ['nullable', Rule::in(EventCallup::TRANSPORTS)],
+            'transport_from' => ['nullable', Rule::in(EventCallup::TRANSPORTS)],
+            'transport_to_other' => ['nullable', 'required_if:transport_to,other', 'string', 'max:60'],
+            'transport_from_other' => ['nullable', 'required_if:transport_from,other', 'string', 'max:60'],
+        ]);
         $event = $this->childEvent($player, $eventId);
 
         $callup = EventCallup::where('event_id', $event->id)->where('player_id', $player->id)->first();
@@ -234,10 +240,16 @@ class ChildController extends Controller
             return ApiError::response('event_closed', 'Ya no se puede responder a esta convocatoria.', 422);
         }
 
-        $callup->update(['guardian_response' => $data['response'], 'responded_by' => $request->user()->id, 'responded_at' => now()]);
-        Audit::log('callup.responded', $callup, ['response' => $data['response']], $event->organization_id);
+        // «No asiste» borra el transporte; «Otro» guarda su texto, bus/carro lo limpian.
+        $going = $data['response'] === 'confirmed';
+        $to = $going ? ($data['transport_to'] ?? null) : null;
+        $from = $going ? ($data['transport_from'] ?? null) : null;
+        $callup->update(['guardian_response' => $data['response'], 'responded_by' => $request->user()->id, 'responded_at' => now(),
+            'transport_to' => $to, 'transport_to_other' => $to === 'other' ? trim($data['transport_to_other']) : null,
+            'transport_from' => $from, 'transport_from_other' => $from === 'other' ? trim($data['transport_from_other']) : null]);
+        Audit::log('callup.responded', $callup, ['response' => $data['response'], 'transport_to' => $to, 'transport_from' => $from], $event->organization_id);
 
-        return response()->json(['data' => ['status' => $callup->status, 'response' => $callup->guardian_response]]);
+        return response()->json(['data' => ['status' => $callup->status] + $callup->responsePayload()]);
     }
 
     /** Estadísticas acumuladas del hijo (por temporada/equipo). En Gratis: últimos N partidos. */

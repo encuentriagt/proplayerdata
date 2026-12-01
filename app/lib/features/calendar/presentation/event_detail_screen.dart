@@ -16,6 +16,7 @@ import '../../children/presentation/child_avatar.dart';
 import '../application/calendar_providers.dart';
 import '../data/event_models.dart';
 import 'calendar_screen.dart' show limitText;
+import 'callup_answer.dart';
 import 'result_hero.dart';
 
 /// Detalle de un evento: datos generales y, por cada hijo convocado,
@@ -338,7 +339,11 @@ class _ChildSection extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             switch (detail) {
-              AsyncData(:final value) => _ChildData(detail: value),
+              AsyncData(:final value) => _ChildData(
+                detail: value,
+                childId: childId,
+                childName: c?.firstName ?? 'Su hijo',
+              ),
               AsyncError(:final error)
                   when error is ApiException && error.code == 'plan_limit' =>
                 const MessageBanner(limitText, kind: BannerKind.info),
@@ -358,9 +363,15 @@ class _ChildSection extends ConsumerWidget {
 }
 
 class _ChildData extends StatelessWidget {
-  const _ChildData({required this.detail});
+  const _ChildData({
+    required this.detail,
+    required this.childId,
+    required this.childName,
+  });
 
   final ChildEventDetail detail;
+  final int childId;
+  final String childName;
 
   @override
   Widget build(BuildContext context) {
@@ -371,9 +382,18 @@ class _ChildData extends StatelessWidget {
         label: 'Convocatoria',
         value: d.callup == null
             ? 'No convocado'
-            : d.callup!.isCalled
-            ? '${d.callup!.statusLabel} · ${d.callup!.responseLabel}'
-            : d.callup!.statusLabel,
+            : !d.callup!.isCalled
+            ? d.callup!.statusLabel
+            : [
+                d.callup!.statusLabel,
+                d.callup!.responseLabel,
+                if (d.callup!.response == 'confirmed' &&
+                    (d.callup!.transportTo != null ||
+                        d.callup!.transportFrom != null))
+                  'Va en ${transportLabel(d.callup!.transportTo).toLowerCase()}'
+                      ', regresa en '
+                      '${transportLabel(d.callup!.transportFrom).toLowerCase()}',
+              ].join(' · '),
       ),
       if (d.attendance != null)
         _Field(
@@ -413,6 +433,14 @@ class _ChildData extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (CallupAnswer.canAnswer(d))
+          CallupAnswer(
+            key: ValueKey('respuesta-$childId-${d.event.id}'),
+            childId: childId,
+            eventId: d.event.id,
+            childName: childName,
+            callup: d.callup!,
+          ),
         ...rows,
         if (d.stats != null && d.stats!.isNotEmpty) ...[
           const SizedBox(height: 8),

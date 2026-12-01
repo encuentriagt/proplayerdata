@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_json.dart';
+import '../../../core/network/idempotency.dart';
 import 'event_models.dart';
 
 final _day = DateFormat('yyyy-MM-dd');
@@ -43,6 +44,27 @@ class CalendarRepository {
         );
         return ChildEventDetail.fromJson(apiMap(res.data));
       });
+
+  /// Respuesta del padre a la convocatoria: asiste o no y, si asiste, cómo va
+  /// y cómo regresa (`bus` o `car`). ♻️ con Idempotency-Key.
+  Future<void> respondCallup(
+    int childId,
+    int eventId, {
+    required String response,
+    String? transportTo,
+    String? transportFrom,
+    required IdempotencyKey key,
+  }) => guardApi(
+    () => _dio.post<Object?>(
+      'app/children/$childId/events/$eventId/callup-response',
+      data: {
+        'response': response,
+        'transport_to': ?transportTo,
+        'transport_from': ?transportFrom,
+      },
+      options: key.options,
+    ),
+  );
 }
 
 final calendarRepositoryProvider = Provider<CalendarRepository>(

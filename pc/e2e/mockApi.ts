@@ -56,6 +56,13 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     const pc = path.replace(/^pc\/orgs\/colegio-demo\//, '')
 
     if (path === 'public/orgs/colegio-demo/branding') return ok(route, org)
+    // Solo pruebas: el padre responde la convocatoria en la App (confirmación y cómo llega / se va)
+    const resp = path.match(/^__test\/respond\/(\d+)\/(\d+)$/)
+    if (resp) {
+      const c = events[Number(resp[1])]?.callups.find((x: any) => x.player_id === Number(resp[2]))
+      if (c) Object.assign(c, body)
+      return ok(route, { ok: true })
+    }
     // Solo pruebas: el padre toca «Enterado» en el aviso de lesión
     const ack = path.match(/^__test\/ack\/(\d+)\/(\d+)$/)
     if (ack) {

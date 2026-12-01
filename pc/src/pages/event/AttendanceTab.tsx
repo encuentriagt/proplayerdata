@@ -8,6 +8,7 @@ import type { AttendanceStatus, EventDetail } from '../../lib/types'
 import { BellRing, Check, CheckCheck, Megaphone, X } from 'lucide-react'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { ArrivalLegend, PlayerArrival } from '../../components/PlayerArrival'
 
 export function AttendanceTab({ event }: { event: EventDetail }) {
   const roster = useRoster(event.team_id)
@@ -63,6 +64,7 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
   if (roster.isError) return <ErrorAlert error={roster.error} />
 
   // Se listan los convocados si hay convocatoria; si no, la plantilla activa (más quien ya tenga registro).
+  const callupOf = new Map(event.callups.map((c) => [c.player_id, c]))
   const calledIds = new Set(event.callups.filter((c) => c.status === 'called').map((c) => c.player_id))
   const players = (roster.data ?? []).filter((p) => (calledIds.size ? calledIds.has(p.id) : p.active) || initial[p.id])
   if (!players.length) return <Empty>No hay jugadores para tomar asistencia.</Empty>
@@ -115,7 +117,10 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
           <li key={p.id} className="card flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
             <span className="num w-7 shrink-0 text-center text-2xl">{p.jersey_number ?? '–'}</span>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{p.full_name}</p>
+              <p className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-semibold">{p.full_name}</span>
+                {(() => { const c = callupOf.get(p.id); return c && <PlayerArrival response={c.guardian_response} arrival={c.arrival_mode} departure={c.departure_mode} /> })()}
+              </p>
               <p className="truncate text-xs text-muted">{p.position?.name ?? 'Sin posición'}</p>
               {canStart(sel[p.id]) && <LineupState a={event.attendance.find((a) => a.player_id === p.id)} changed={starterChanged(p.id)} />}
               {initial[p.id] === 'injured' && sel[p.id] === 'injured' && <InjuryAck at={event.attendance.find((a) => a.player_id === p.id)?.injury_acked_at ?? null} />}
@@ -156,6 +161,7 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
           </li>
         ))}
       </ul>
+      <ArrivalLegend transport={event.callups.some((c) => c.arrival_mode || c.departure_mode)} />
       <p className="text-xs text-muted">A = asiste · NA = no asiste (con aviso) · L = lesión · NJ = no justificado · LT = llegó tarde</p>
 
       {isMatch && <LineupNotify event={event} dirty={dirty} />}

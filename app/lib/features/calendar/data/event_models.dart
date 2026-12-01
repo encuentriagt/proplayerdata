@@ -8,10 +8,11 @@ part 'event_models.g.dart';
 
 String? _asText(Object? value) => value?.toString();
 
-/// Medio para ir o regresar del partido (solo bus o carro).
-String transportLabel(String? mode) => switch (mode) {
+/// Medio para ir o regresar del partido: bus, carro u otro (escrito).
+String transportLabel(String? mode, [String? other]) => switch (mode) {
   'bus' => 'Bus',
   'car' => 'Carro',
+  'other' => (other?.trim().isNotEmpty ?? false) ? other!.trim() : 'Otro',
   _ => 'Sin indicar',
 };
 
@@ -25,9 +26,12 @@ abstract class Callup with _$Callup {
     required String status,
     String? response,
 
-    /// Cómo va y cómo regresa del partido: `bus` o `car` (solo si asiste).
+    /// Cómo va y cómo regresa del partido: `bus`, `car` u `other` (solo si
+    /// asiste). Con `other`, el medio escrito por el padre.
     String? transportTo,
     String? transportFrom,
+    String? transportToOther,
+    String? transportFromOther,
   }) = _Callup;
 
   factory Callup.fromJson(Map<String, dynamic> json) => _$CallupFromJson(json);

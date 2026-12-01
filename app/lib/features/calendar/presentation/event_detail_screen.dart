@@ -390,9 +390,9 @@ class _ChildData extends StatelessWidget {
                 if (d.callup!.response == 'confirmed' &&
                     (d.callup!.transportTo != null ||
                         d.callup!.transportFrom != null))
-                  'Va en ${transportLabel(d.callup!.transportTo).toLowerCase()}'
-                      ', regresa en '
-                      '${transportLabel(d.callup!.transportFrom).toLowerCase()}',
+                  'Va: ${transportLabel(d.callup!.transportTo, d.callup!.transportToOther)}'
+                      ' · Regresa: '
+                      '${transportLabel(d.callup!.transportFrom, d.callup!.transportFromOther)}',
               ].join(' · '),
       ),
       if (d.attendance != null)

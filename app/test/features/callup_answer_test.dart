@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_api.dart';
 import '../support/fake_google.dart';
@@ -149,6 +150,21 @@ void main() {
       'response': 'confirmed',
       'transport_to': 'bus',
       'transport_from': 'car',
+    });
+
+    // «Otro» en el regreso: aparece el campo y se guarda con Guardar.
+    expect(find.text('¿Cuál?'), findsNothing);
+    await _tap(tester, find.bySemanticsLabel('Otro').last);
+    expect(find.text('¿Cuál?'), findsOneWidget);
+    expect(_answers(api).length, 3); // tocar «Otro» todavía no guarda
+    await tester.enterText(find.byType(TextField), 'Moto');
+    await tester.pump();
+    await _tap(tester, find.text('Guardar'));
+    expect(_answers(api).last, {
+      'response': 'confirmed',
+      'transport_to': 'bus',
+      'transport_from': 'other',
+      'transport_from_other': 'Moto',
     });
 
     // Si cambia a «No asiste», ya no pregunta el transporte.

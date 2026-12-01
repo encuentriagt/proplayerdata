@@ -46,13 +46,16 @@ class CalendarRepository {
       });
 
   /// Respuesta del padre a la convocatoria: asiste o no y, si asiste, cómo va
-  /// y cómo regresa (`bus` o `car`). ♻️ con Idempotency-Key.
+  /// y cómo regresa (`bus`, `car` u `other` con el medio escrito). ♻️ con
+  /// Idempotency-Key.
   Future<void> respondCallup(
     int childId,
     int eventId, {
     required String response,
     String? transportTo,
     String? transportFrom,
+    String? transportToOther,
+    String? transportFromOther,
     required IdempotencyKey key,
   }) => guardApi(
     () => _dio.post<Object?>(
@@ -61,6 +64,8 @@ class CalendarRepository {
         'response': response,
         'transport_to': ?transportTo,
         'transport_from': ?transportFrom,
+        'transport_to_other': ?transportToOther,
+        'transport_from_other': ?transportFromOther,
       },
       options: key.options,
     ),

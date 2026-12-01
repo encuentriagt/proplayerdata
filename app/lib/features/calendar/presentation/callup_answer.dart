@@ -9,8 +9,8 @@ import '../data/calendar_repository.dart';
 import '../data/event_models.dart';
 
 /// Respuesta del padre a la convocatoria: ¿asiste? y, si asiste, cómo va y
-/// cómo regresa del partido (bus, carro u otro medio escrito). Cada elección
-/// se guarda al tocarla; «Otro» se guarda con el botón Guardar.
+/// cómo regresa del partido (bus, carro u otro medio escrito). Se arma la
+/// respuesta y se manda con «Enviar respuesta al coach y al colegio».
 class CallupAnswer extends ConsumerStatefulWidget {
   const CallupAnswer({
     super.key,
@@ -41,7 +41,7 @@ class CallupAnswer extends ConsumerStatefulWidget {
   ConsumerState<CallupAnswer> createState() => _CallupAnswerState();
 }
 
-/// Lo que el padre respondió (para volver atrás si falla).
+/// Respuesta del padre: asiste o no y, si asiste, el transporte.
 typedef _Answer = ({
   String? response,
   String? to,
@@ -50,44 +50,91 @@ typedef _Answer = ({
   String? fromOther,
 });
 
+/// «No asiste» no lleva transporte; un medio que no es «otro» no lleva texto.
+_Answer _clean(_Answer a) {
+  final declined = a.response == 'declined';
+  String? text(String? mode, String? t) =>
+      declined || mode != 'other' || (t?.trim().isEmpty ?? true)
+      ? null
+      : t!.trim();
+  return (
+    response: a.response,
+    to: declined ? null : a.to,
+    from: declined ? null : a.from,
+    toOther: text(a.to, a.toOther),
+    fromOther: text(a.from, a.fromOther),
+  );
+}
+
+/// Lista para enviar: si asiste, los dos medios (y el texto si es «Otro»).
+bool _complete(_Answer a) {
+  if (a.response == 'declined') return true;
+  if (a.response != 'confirmed') return false;
+  bool ok(String? mode, String? text) =>
+      mode != null && (mode != 'other' || text != null);
+  return ok(a.to, a.toOther) && ok(a.from, a.fromOther);
+}
+
 class _CallupAnswerState extends ConsumerState<CallupAnswer> {
-  late _Answer _a = (
+  /// Lo último que recibieron el coach y el colegio.
+  late _Answer _sent = _clean((
     response: widget.callup.response,
     to: widget.callup.transportTo,
     from: widget.callup.transportFrom,
     toOther: widget.callup.transportToOther,
     fromOther: widget.callup.transportFromOther,
-  );
-  bool _saving = false;
+  ));
 
-  Future<void> _save(_Answer next) async {
-    final before = _a;
-    // «No asiste» borra el transporte; un medio que no es «otro» no lleva texto.
-    final declined = next.response == 'declined';
-    next = (
-      response: next.response,
-      to: declined ? null : next.to,
-      from: declined ? null : next.from,
-      toOther: declined || next.to != 'other' ? null : next.toOther,
-      fromOther: declined || next.from != 'other' ? null : next.fromOther,
-    );
-    setState(() {
-      _a = next;
-      _saving = true;
-    });
+  /// Lo que el padre está eligiendo (todavía sin enviar).
+  late _Answer _draft = _sent;
+  bool _sending = false;
+
+  void _set({
+    String? response,
+    String? to,
+    String? from,
+    String? toOther,
+    String? fromOther,
+  }) => setState(
+    () => _draft = (
+      response: response ?? _draft.response,
+      to: to ?? _draft.to,
+      from: from ?? _draft.from,
+      toOther: toOther ?? _draft.toOther,
+      fromOther: fromOther ?? _draft.fromOther,
+    ),
+  );
+
+  Future<void> _send() async {
+    final answer = _clean(_draft);
+    final correction = _sent.response != null;
+    setState(() => _sending = true);
     try {
       await ref
           .read(calendarRepositoryProvider)
           .respondCallup(
             widget.childId,
             widget.eventId,
-            response: next.response!,
-            transportTo: next.to,
-            transportFrom: next.from,
-            transportToOther: next.toOther,
-            transportFromOther: next.fromOther,
+            response: answer.response!,
+            transportTo: answer.to,
+            transportFrom: answer.from,
+            transportToOther: answer.toOther,
+            transportFromOther: answer.fromOther,
             key: IdempotencyKey(),
           );
+      if (!mounted) return;
+      setState(() => _sent = answer);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              correction
+                  ? 'Rectificación enviada al coach y al colegio'
+                  : 'Respuesta enviada al coach y al colegio',
+            ),
+          ),
+        );
       ref
         ..invalidate(
           childEventProvider((
@@ -98,33 +145,23 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
         ..invalidate(upcomingEventsProvider)
         ..invalidate(calendarMonthProvider);
     } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _a = before);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _sending = false);
     }
   }
 
-  _Answer _with({
-    String? response,
-    String? to,
-    String? from,
-    String? toOther,
-    String? fromOther,
-  }) => (
-    response: response ?? _a.response,
-    to: to ?? _a.to,
-    from: from ?? _a.from,
-    toOther: toOther ?? _a.toOther,
-    fromOther: fromOther ?? _a.fromOther,
-  );
-
   @override
   Widget build(BuildContext context) {
-    final going = _a.response == 'confirmed';
-    final missing = going && (_a.to == null || _a.from == null);
+    final draft = _clean(_draft);
+    final going = draft.response == 'confirmed';
+    final complete = _complete(draft);
+    final changed = draft != _sent;
+    final alreadySent = _sent.response != null && !changed;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -145,9 +182,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
                   label: 'Asiste',
                   selected: going,
                   color: PpdColors.green,
-                  onTap: _saving || going
-                      ? null
-                      : () => _save(_with(response: 'confirmed')),
+                  onTap: _sending ? null : () => _set(response: 'confirmed'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -155,11 +190,9 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
                 child: _Choice(
                   icon: Icons.cancel,
                   label: 'No asiste',
-                  selected: _a.response == 'declined',
+                  selected: draft.response == 'declined',
                   color: PpdColors.error,
-                  onTap: _saving || _a.response == 'declined'
-                      ? null
-                      : () => _save(_with(response: 'declined')),
+                  onTap: _sending ? null : () => _set(response: 'declined'),
                 ),
               ),
             ],
@@ -170,34 +203,69 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
             const SizedBox(height: 8),
             _TransportPicker(
               key: const ValueKey('ida'),
-              value: _a.to,
-              other: _a.toOther,
-              enabled: !_saving,
-              onPick: (m) => _save(_with(to: m)),
-              onOther: (text) => _save(_with(to: 'other', toOther: text)),
+              value: _draft.to,
+              other: _draft.toOther,
+              enabled: !_sending,
+              onPick: (m) => _set(to: m),
+              onOther: (t) => _set(toOther: t),
             ),
             const SizedBox(height: 14),
             const _Question('¿Cómo regresa?'),
             const SizedBox(height: 8),
             _TransportPicker(
               key: const ValueKey('regreso'),
-              value: _a.from,
-              other: _a.fromOther,
-              enabled: !_saving,
-              onPick: (m) => _save(_with(from: m)),
-              onOther: (text) => _save(_with(from: 'other', fromOther: text)),
+              value: _draft.from,
+              other: _draft.fromOther,
+              enabled: !_sending,
+              onPick: (m) => _set(from: m),
+              onOther: (t) => _set(fromOther: t),
             ),
-            if (missing) ...[
-              const SizedBox(height: 10),
-              const Text(
-                'Elija cómo va y cómo regresa para avisarle al coach.',
-                style: TextStyle(color: PpdColors.muted, fontSize: 13),
-              ),
-            ],
           ],
-          if (_saving) ...[
-            const SizedBox(height: 10),
-            const LinearProgressIndicator(),
+          const SizedBox(height: 16),
+          if (alreadySent)
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.check_circle, color: PpdColors.greenText, size: 20),
+                SizedBox(width: 6),
+                Text(
+                  'Respuesta enviada al coach y al colegio',
+                  style: TextStyle(
+                    color: PpdColors.greenText,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            FilledButton.icon(
+              onPressed: complete && !_sending ? _send : null,
+              icon: _sending
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send),
+              // Ya había respondido: el cambio se informa como rectificación.
+              label: Text(
+                _sent.response != null
+                    ? 'Informar rectificación al coach y al colegio'
+                    : 'Enviar respuesta al coach y al colegio',
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              !complete
+                  ? going
+                        ? 'Elija cómo va y cómo regresa para poder enviar.'
+                        : 'Elija si asiste o no para poder enviar.'
+                  : _sent.response != null
+                  ? 'Cambió su respuesta: informe la rectificación.'
+                  : 'Su respuesta todavía no se ha enviado.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: PpdColors.muted, fontSize: 13),
+            ),
           ],
         ],
       ),
@@ -242,8 +310,6 @@ class _TransportPicker extends StatefulWidget {
 }
 
 class _TransportPickerState extends State<_TransportPicker> {
-  /// El padre tocó «Otro» y está escribiendo (aún no se guarda).
-  bool _writing = false;
   late final _text = TextEditingController(text: widget.other ?? '');
 
   @override
@@ -252,17 +318,8 @@ class _TransportPickerState extends State<_TransportPicker> {
     super.dispose();
   }
 
-  void _saveOther() {
-    final t = _text.text.trim();
-    if (t.isEmpty) return;
-    FocusScope.of(context).unfocus();
-    setState(() => _writing = false);
-    widget.onOther(t);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final showOther = _writing || widget.value == 'other';
     const options = [
       ('bus', 'Bus', Icons.directions_bus_filled, PpdColors.gold),
       ('car', 'Carro', Icons.directions_car_filled, PpdColors.cyan),
@@ -281,59 +338,27 @@ class _TransportPickerState extends State<_TransportPicker> {
                   label: label,
                   color: color,
                   big: true,
-                  selected: mode == 'other'
-                      ? showOther
-                      : !_writing && widget.value == mode,
-                  onTap: !widget.enabled
-                      ? null
-                      : mode == 'other'
-                      ? () => setState(() => _writing = true)
-                      : () {
-                          setState(() => _writing = false);
-                          if (widget.value != mode) widget.onPick(mode);
-                        },
+                  selected: widget.value == mode,
+                  onTap: widget.enabled ? () => widget.onPick(mode) : null,
                 ),
               ),
             ],
           ],
         ),
-        if (showOther) ...[
+        if (widget.value == 'other') ...[
           const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _text,
-                  enabled: widget.enabled,
-                  maxLength: 60,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) => setState(() => _writing = true),
-                  onSubmitted: (_) => _saveOther(),
-                  decoration: const InputDecoration(
-                    labelText: '¿Cuál?',
-                    hintText: 'Ej.: moto, a pie, lo lleva un familiar',
-                    counterText: '',
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: FilledButton(
-                  onPressed:
-                      widget.enabled && _writing && _text.text.trim().isNotEmpty
-                      ? _saveOther
-                      : null,
-                  // El tema da ancho completo a los botones; aquí va en fila.
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(96, 52),
-                  ),
-                  child: const Text('Guardar'),
-                ),
-              ),
-            ],
+          TextField(
+            controller: _text,
+            enabled: widget.enabled,
+            maxLength: 60,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.done,
+            onChanged: widget.onOther,
+            decoration: const InputDecoration(
+              labelText: '¿Cuál?',
+              hintText: 'Ej.: moto, a pie, lo lleva un familiar',
+              counterText: '',
+            ),
           ),
         ],
       ],

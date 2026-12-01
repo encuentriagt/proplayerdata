@@ -8,12 +8,31 @@ part 'event_models.g.dart';
 
 String? _asText(Object? value) => value?.toString();
 
-/// Convocatoria de un hijo: `status` called|reserve, `response` del padre.
+/// Medio para ir o regresar del partido: bus, carro u otro (escrito).
+String transportLabel(String? mode, [String? other]) => switch (mode) {
+  'bus' => 'Bus',
+  'car' => 'Carro',
+  'other' => (other?.trim().isNotEmpty ?? false) ? other!.trim() : 'Otro',
+  _ => 'Sin indicar',
+};
+
+/// Convocatoria de un hijo: `status` called|reserve|not_called, `response`
+/// del padre (confirmed|declined) y, si asiste, el transporte.
 @freezed
 abstract class Callup with _$Callup {
   const Callup._();
 
-  const factory Callup({required String status, String? response}) = _Callup;
+  const factory Callup({
+    required String status,
+    String? response,
+
+    /// Cómo va y cómo regresa del partido: `bus`, `car` u `other` (solo si
+    /// asiste). Con `other`, el medio escrito por el padre.
+    String? transportTo,
+    String? transportFrom,
+    String? transportToOther,
+    String? transportFromOther,
+  }) = _Callup;
 
   factory Callup.fromJson(Map<String, dynamic> json) => _$CallupFromJson(json);
 

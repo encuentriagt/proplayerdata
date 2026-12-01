@@ -12,7 +12,13 @@ export interface LineupRow {
 }
 
 export interface StatTap { stat_code: string; player_id: number; value: number; minute: number | null; period: number | null }
-export interface Sub { in_id: number | null; out_id: number | null; minute: number | null }
+/** Cambio. `saved: false` = se está llenando (no cuenta para los minutos ni se envía). Sin `saved` = guardado. */
+export interface Sub { in_id: number | null; out_id: number | null; minute: number | null; saved?: boolean }
+
+/** Cambios guardados con «Guardar cambio» (los que vienen de la API también cuentan como guardados). */
+export function savedSubs(s: Pick<SheetState, 'subs'>): Sub[] {
+  return s.subs.filter((x) => x.saved !== false)
+}
 
 export interface SheetState {
   score_us: number
@@ -89,7 +95,7 @@ export function matchLength(sport: Pick<Sport, 'periods' | 'period_minutes'> | n
 /** Quiénes están en la cancha justo antes del cambio `index` (titulares + cambios anteriores, en orden). */
 export function onFieldAt(s: SheetState, index: number): Set<number> {
   const on = new Set(Object.entries(s.lineup).filter(([, r]) => r.played && r.is_starter).map(([id]) => Number(id)))
-  s.subs.slice(0, index).forEach((x) => {
+  s.subs.slice(0, index).filter((x) => x.saved !== false).forEach((x) => {
     if (x.out_id !== null) on.delete(x.out_id)
     if (x.in_id !== null) on.add(x.in_id)
   })
@@ -98,7 +104,7 @@ export function onFieldAt(s: SheetState, index: number): Set<number> {
 
 /** Quiénes ya salieron antes del cambio `index` (sin cambios ilimitados no pueden volver a entrar). */
 export function wentOutBefore(s: SheetState, index: number): Set<number> {
-  return new Set(s.subs.slice(0, index).map((x) => x.out_id).filter((id): id is number => id !== null))
+  return new Set(s.subs.slice(0, index).filter((x) => x.saved !== false).map((x) => x.out_id).filter((id): id is number => id !== null))
 }
 
 export interface PlayTime {
@@ -122,7 +128,7 @@ export function playTimes(s: SheetState): Map<number, PlayTime> {
     out.set(id, t)
   }
   Object.entries(s.lineup).forEach(([id, r]) => { if (r.played && r.is_starter) on.set(Number(id), 0) })
-  s.subs.forEach((x) => {
+  savedSubs(s).forEach((x) => {
     if (x.minute === null || x.in_id === null || x.out_id === null) return
     const start = on.get(x.out_id)
     if (start !== undefined) { seg(x.out_id, start, Math.max(start, x.minute)); on.delete(x.out_id) }
@@ -140,6 +146,10 @@ export function withMinutes(s: SheetState): SheetState {
   const times = playTimes(s)
   if (!times.size) return s
   const lineup = { ...s.lineup }
+  // Quien ya no está en ningún cambio guardado (se quitó o se editó) pierde los minutos calculados.
+  Object.entries(lineup).forEach(([id, r]) => {
+    if (!times.has(Number(id)) && !r.is_starter && !r.minutes_manual && r.minutes_played !== null) lineup[Number(id)] = { ...r, minutes_played: null }
+  })
   times.forEach((t, id) => {
     const r = lineup[id] ?? emptyRow()
     lineup[id] = { ...r, played: true, ...(r.minutes_manual || t.minutes === null ? {} : { minutes_played: t.minutes }) }
@@ -150,11 +160,45 @@ export function withMinutes(s: SheetState): SheetState {
 /** Avisos de cambios mal llenados: fuera de orden o con minuto mayor a la duración. */
 export function subWarnings(s: SheetState): string[] {
   const w: string[] = []
-  const mins = s.subs.map((x) => x.minute).filter((m): m is number => m !== null)
+  const subs = savedSubs(s)
+  const mins = subs.map((x) => x.minute).filter((m): m is number => m !== null)
   if (mins.some((m, i) => i > 0 && m < mins[i - 1])) w.push('Los cambios deben ir en orden: el minuto de cada cambio no puede ser menor que el del anterior.')
   if (s.duration !== null && mins.some((m) => m > s.duration!)) w.push(`Hay un cambio después del minuto ${s.duration}. Ajuste la duración si hubo tiempo extra.`)
-  if (s.subs.some((x) => x.in_id !== null && x.out_id !== null && x.minute === null)) w.push('Falta el minuto en algún cambio: sin él no se pueden calcular los minutos.')
+  if (subs.some((x) => x.in_id !== null && x.out_id !== null && x.minute === null)) w.push('Falta el minuto en algún cambio: sin él no se pueden calcular los minutos.')
   return w
+}
+
+/**
+ * Reloj del partido: inicio de cada tiempo (ISO). Minuto de juego = tiempos anteriores completos + lo que va del actual.
+ * Ej.: 2.º tiempo de 45' iniciado hace 10 min 20 s → minuto 56.
+ */
+export function clockMinute(starts: string[], periodMinutes: number | null | undefined, now = Date.now()): { period: number; minute: number } | null {
+  if (!starts.length || !periodMinutes) return null
+  const period = starts.length
+  const elapsed = Math.max(0, Math.floor((now - new Date(starts[period - 1]).getTime()) / 60_000))
+  return { period, minute: (period - 1) * periodMinutes + elapsed + 1 }
+}
+
+/** Por qué no se puede guardar el cambio `index` todavía (null = se puede). */
+export function subError(s: SheetState, index: number, unlimited = false): string | null {
+  const x = s.subs[index]
+  if (!x) return null
+  if (x.out_id === null || x.in_id === null || x.minute === null) return 'Elija quién sale, quién entra y el minuto.'
+  const field = onFieldAt(s, s.subs.length)
+  if (!field.has(x.out_id)) return 'Quien sale debe estar en la cancha.'
+  if (field.has(x.in_id)) return 'Quien entra ya está en la cancha.'
+  if (!unlimited && wentOutBefore(s, s.subs.length).has(x.in_id)) return 'Ese jugador ya salió y no puede volver a entrar.'
+  const last = savedSubs(s).reduce((m, y) => Math.max(m, y.minute ?? 0), 0)
+  if (x.minute < last) return `El minuto no puede ser menor que el del último cambio guardado (${last}').`
+  if (s.duration !== null && x.minute > s.duration) return `El minuto pasa la duración del partido (${s.duration}'). Ajústela si hubo tiempo extra.`
+  return null
+}
+
+/** «Guardar cambio»: lo marca como guardado y lo deja después de los demás guardados (en orden de minuto). */
+export function saveSub(s: SheetState, index: number): SheetState {
+  const subs = s.subs.map((x, i) => (i === index ? { ...x, saved: true } : x))
+  const saved = subs.filter((x) => x.saved !== false).sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0))
+  return withMinutes({ ...s, subs: [...saved, ...subs.filter((x) => x.saved === false)] })
 }
 
 /** Estadísticas que la PC no muestra en la ficha (lo pidió el colegio). Si ya existían, se conservan al guardar. */
@@ -284,7 +328,7 @@ export function toPayload(s: SheetState, publish: boolean): SheetPayload {
       stat_code: t.stat_code, player_id: t.player_id, value: t.value,
       ...(t.minute !== null ? { minute: t.minute } : {}), ...(t.period !== null ? { period: t.period } : {}),
     })),
-    ...s.subs
+    ...savedSubs(s)
       .filter((x) => x.in_id || x.out_id)
       .map((x) => ({ type: 'sub_in' as const, player_id: x.in_id, related_player_id: x.out_id, ...(x.minute !== null ? { minute: x.minute } : {}) })),
     ...s.other,

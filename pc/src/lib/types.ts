@@ -203,6 +203,8 @@ export interface PlayerReport {
 
 /** Convocado o No convocado (v1.24). `reserve` ya no existe: se migró a `called`. */
 export type CallupStatus = 'called' | 'not_called'
+/** family: lo lleva/recoge su familia · bus: bus del colegio · carpool: con otra familia · own: por su cuenta. */
+export type TransportMode = 'family' | 'bus' | 'carpool' | 'own'
 export type GuardianResponse = 'pending' | 'confirmed' | 'declined'
 /** Asiste, No asiste (con aviso), Lesión, No justificado y Llegó tarde. */
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused' | 'injured'
@@ -232,7 +234,10 @@ export interface Shootout { score_us: number; score_them: number; kicks: Shootou
 
 export interface EventDetail extends PcEvent {
   sport: Sport & { positions: Position[]; stat_types: StatType[] }
-  callups: { player_id: number; player_name: string | null; status: CallupStatus; guardian_response: GuardianResponse; responded_at: string | null }[]
+  callups: { player_id: number; player_name: string | null; status: CallupStatus; guardian_response: GuardianResponse; responded_at: string | null
+    /** Cómo llega y cómo se va (lo responde el padre en la App; pedido al backend). */
+    arrival_mode?: TransportMode | null
+    departure_mode?: TransportMode | null }[]
   /** injury_acked_at: cuándo un padre tocó «Enterado» en el aviso urgente de lesión (API v1.20). */
   attendance: { player_id: number; player_name: string | null; status: AttendanceStatus; note: string | null; injury_acked_at?: string | null
     /** Titular (true) o suplente (false) en un partido; null sin marcar (v1.23). */

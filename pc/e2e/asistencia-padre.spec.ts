@@ -1,0 +1,31 @@
+import { expect, test } from '@playwright/test'
+import { mockApi } from './mockApi'
+
+test('Asistencia: íconos de la confirmación del padre y de cómo llega y se va (solo informativo)', async ({ page }) => {
+  mockApi(page)
+  await page.goto('/colegio-demo/login')
+  await page.getByLabel('Correo electrónico').fill('coach@demo.gt')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Secreta12345')
+  await page.getByRole('button', { name: 'Ingresar' }).click()
+  await expect(page.getByRole('heading', { name: /Hola/ })).toBeVisible()
+  const id = await page.evaluate(async () => {
+    const d = new Date(Date.now() - 6 * 3600e3 + 864e5).toISOString().slice(0, 10)
+    const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: true,
+        callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
+    const ev = (await r.json()).data.id
+    // Ana: el padre confirmó; llega con su familia y se va en el bus. Luis: sin confirmar.
+    await fetch(`/api/__test/respond/${ev}/15`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guardian_response: 'confirmed', arrival_mode: 'family', departure_mode: 'bus' }) })
+    return ev
+  })
+  await page.goto(`/colegio-demo/eventos/${id}?tab=asistencia`)
+
+  await expect(page.getByRole('img', { name: 'El padre confirmó que asiste. Llega con su familia. Se va en el bus del colegio' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'El padre no ha confirmado' })).toBeVisible()
+  await expect(page.getByText('Lo responde el padre en la App; es solo informativo.')).toBeVisible()
+
+  // Es informativo: aunque el padre no confirmó, el coach marca que Luis llegó
+  await page.getByRole('group', { name: 'Asistencia de Luis Pérez' }).getByRole('button', { name: 'Asiste', exact: true }).click()
+  await expect(page.getByRole('img', { name: 'El padre no ha confirmado' })).toBeVisible()
+})

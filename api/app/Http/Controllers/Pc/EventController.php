@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\Event;
 use App\Models\EventCallup;
+use App\Models\MatchAction;
+use App\Models\MatchLineup;
 use App\Models\Organization;
 use App\Models\Team;
 use App\Models\TeamPlayer;
@@ -103,8 +105,9 @@ class EventController extends Controller
             'player_id' => $l->player_id, 'player_name' => $l->player?->fullName(), 'is_starter' => $l->is_starter,
             'sport_position_id' => $l->sport_position_id, 'position_name' => $l->position?->name, 'jersey_number' => $l->jersey_number, 'minutes_played' => $l->minutes_played,
         ])->values();
+        $data['clock'] = $event->clock ?? ['periods' => []];
         $data['actions'] = $event->actions->map(fn ($a) => [
-            'type' => $a->type, 'stat_code' => $a->statType?->code, 'player_id' => $a->player_id,
+            'id' => $a->id, 'type' => $a->type, 'stat_code' => $a->statType?->code, 'player_id' => $a->player_id,
             'related_player_id' => $a->related_player_id, 'period' => $a->period, 'minute' => $a->minute,
             'value' => $a->value, 'note' => $a->note,
         ])->values();
@@ -479,8 +482,11 @@ class EventController extends Controller
                 } elseif (array_key_exists('is_starter', $r)) {
                     $values['is_starter'] = $r['is_starter'];
                 }
-                Attendance::updateOrCreate(['event_id' => $event->id, 'player_id' => $pid], $values);
-                if (($before[$pid] ?? null) !== $r['status']) {
+                $prevStarter = Attendance::where('event_id', $event->id)->where('player_id', $pid)->value('is_starter');
+                $row = Attendance::updateOrCreate(['event_id' => $event->id, 'player_id' => $pid], $values);
+                // Cambió el estado, o (en partidos) solo titular/suplente: también se avisa.
+                $starterChanged = $event->type === 'match' && $row->is_starter !== ($prevStarter === null ? null : (bool) $prevStarter);
+                if (($before[$pid] ?? null) !== $r['status'] || $starterChanged) {
                     $changed[] = $pid;
                 }
             }
@@ -513,6 +519,116 @@ class EventController extends Controller
         Audit::log('event.lineup_notified', $event, ['notified' => $notified, 'unchanged' => $unchanged], $organization->id);
 
         return response()->json(['data' => ['notified' => $notified, 'unchanged' => $unchanged, 'notified_at' => $at->toIso8601String()]]);
+    }
+
+    /**
+     * Cambio de jugadores durante el partido: lo guarda (acción sub_in: entra player_id, sale related_player_id)
+     * y avisa a los padres de quien entra y de quien sale (con los minutos que jugó).
+     */
+    public function substitution(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
+    {
+        $access->authorize($access->canWorkOnTeam($event->team));
+        if ($err = $this->liveMatchError($event, 'substitution_not_allowed', 'Solo se registran cambios en partidos publicados, no cancelados y sin resultado final.')) {
+            return $err;
+        }
+        $data = $request->validate([
+            'out_player_id' => ['required', 'integer', 'different:in_player_id'],
+            'in_player_id' => ['required', 'integer'],
+            'minute' => ['required', 'integer', 'min:0', 'max:300'],
+        ]);
+        $out = (int) $data['out_player_id'];
+        $in = (int) $data['in_player_id'];
+        $roster = TeamPlayer::where('team_id', $event->team_id)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+        if (array_diff([$out, $in], $roster)) {
+            return ApiError::response('validation_failed', 'Hay jugadores que no pertenecen al equipo.', 422);
+        }
+
+        [$onField, $entered] = $this->fieldState($event);
+        if ($onField && ! in_array($out, $onField, true)) {
+            return ApiError::response('not_on_field', 'El jugador que sale no está en la cancha.', 422);
+        }
+        if (in_array($in, $onField, true)) {
+            return ApiError::response('already_on_field', 'El jugador que entra ya está en la cancha.', 422);
+        }
+        $minutesOut = max(0, (int) $data['minute'] - ($entered[$out] ?? 0));
+
+        $sub = MatchAction::create(['event_id' => $event->id, 'type' => 'sub_in', 'player_id' => $in, 'related_player_id' => $out,
+            'minute' => (int) $data['minute'], 'value' => 1, 'recorded_by' => $access->user->id]);
+        $notified = $this->notifier->substitution($event, $sub->id, $in, $out, (int) $data['minute'], $minutesOut);
+        Audit::log('event.substitution', $event, ['in' => $in, 'out' => $out, 'minute' => (int) $data['minute']], $organization->id);
+
+        return response()->json(['data' => [
+            'substitution' => ['id' => $sub->id, 'out_player_id' => $out, 'in_player_id' => $in, 'minute' => (int) $data['minute']],
+            'notified' => $notified, 'minutes_out' => $minutesOut,
+        ]], 201);
+    }
+
+    /** «Quitar» un cambio registrado por error (sin aviso a los padres). */
+    public function destroySubstitution(Request $request, Organization $organization, Event $event, int $subId, OrgAccess $access): JsonResponse
+    {
+        $access->authorize($access->canWorkOnTeam($event->team));
+        if ($event->result_published_at !== null) {
+            return ApiError::response('substitution_not_allowed', 'El resultado ya se publicó: corrija los cambios en la ficha del partido.', 422);
+        }
+        $sub = MatchAction::where('event_id', $event->id)->where('type', 'sub_in')->findOrFail($subId);
+        $sub->delete();
+        Audit::log('event.substitution_removed', $event, ['id' => $subId], $organization->id);
+
+        return response()->json(['data' => ['ok' => true]]);
+    }
+
+    /** «Iniciar partido» / inicio de cada tiempo: la hora queda guardada para que el reloj sea igual en todos los dispositivos. */
+    public function kickoff(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
+    {
+        $access->authorize($access->canWorkOnTeam($event->team));
+        if ($err = $this->liveMatchError($event, 'kickoff_not_allowed', 'Solo se inicia el reloj en partidos publicados, no cancelados y sin resultado final.')) {
+            return $err;
+        }
+        $data = $request->validate(['period' => ['required', 'integer', 'min:1', 'max:10'], 'restart' => ['sometimes', 'boolean']]);
+        $clock = DB::transaction(function () use ($event, $data) {
+            $locked = Event::whereKey($event->id)->lockForUpdate()->first();
+            $periods = collect($locked->clock['periods'] ?? [])->keyBy('period');
+            if (! $periods->has($data['period']) || ($data['restart'] ?? false)) {
+                $periods[$data['period']] = ['period' => (int) $data['period'], 'started_at' => now()->toIso8601String()];
+            }
+            $clock = ['periods' => $periods->sortKeys()->values()->all()];
+            $locked->forceFill(['clock' => $clock])->save();
+
+            return $clock;
+        });
+
+        return response()->json(['data' => ['clock' => $clock]]);
+    }
+
+    private function liveMatchError(Event $event, string $code, string $message): ?JsonResponse
+    {
+        if ($event->type !== 'match' || $event->isDraft() || $event->status === 'cancelled' || $event->result_published_at !== null) {
+            return ApiError::response($code, $message, 422);
+        }
+
+        return null;
+    }
+
+    /**
+     * Quiénes están en la cancha ahora (titulares + cambios registrados) y en qué minuto entró cada uno.
+     * Titulares: los de la ficha guardada o, si no hay, los marcados «Titular» en la asistencia.
+     *
+     * @return array{0: int[], 1: array<int, int>}
+     */
+    private function fieldState(Event $event): array
+    {
+        $starters = MatchLineup::where('event_id', $event->id)->where('is_starter', true)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+        if (! $starters) {
+            $starters = Attendance::where('event_id', $event->id)->where('is_starter', true)->whereIn('status', Attendance::ON_FIELD)
+                ->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+        }
+        $on = array_fill_keys($starters, 0);
+        foreach (MatchAction::where('event_id', $event->id)->where('type', 'sub_in')->orderBy('minute')->orderBy('id')->get() as $s) {
+            unset($on[(int) $s->related_player_id]);
+            $on[(int) $s->player_id] = (int) $s->minute;
+        }
+
+        return [array_keys($on), $on];
     }
 
     /** Ficha del partido al final. publish=true marca el partido como finalizado y avisa a los padres. */

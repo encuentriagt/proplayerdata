@@ -163,6 +163,33 @@ final class EventNotifier
         return [$notified, $unchanged];
     }
 
+    /** Cambio en el partido: «Luis entró al partido» / «Ana salió del partido · Jugó 25 minutos». */
+    public function substitution(Event $event, int $subId, int $inId, int $outId, int $minute, int $minutesOut): int
+    {
+        $event->loadMissing('team');
+        $rival = $event->opponent_name ?: 'rival por confirmar';
+        $match = "{$event->team->name} vs {$rival}";
+        $players = Player::whereIn('id', [$inId, $outId])->get()->keyBy('id');
+        $sent = 0;
+        foreach ([[$inId, 'in'], [$outId, 'out']] as [$pid, $dir]) {
+            if (! $p = $players->get($pid)) {
+                continue;
+            }
+            [$title, $body] = $dir === 'in'
+                ? ["{$p->first_name} entró al partido", "{$match} · minuto {$minute}"]
+                : ["{$p->first_name} salió del partido", 'Jugó '.$minutesOut.' '.($minutesOut === 1 ? 'minuto' : 'minutos')." · {$match}"];
+            $sent += $this->notifications->notify(
+                $this->guardiansOf([$pid]), 'substitution', "event:{$event->id}:sub:{$subId}:{$dir}",
+                $title, $body,
+                ['event_id' => $event->id, 'team_id' => $event->team_id, 'player_id' => $pid, 'child_name' => $p->first_name,
+                    'direction' => $dir, 'minute' => $minute, 'minutes_played' => $dir === 'out' ? $minutesOut : ''],
+                $event->organization_id, $pid,
+            );
+        }
+
+        return $sent;
+    }
+
     /** No convocado: aviso a sus padres una sola vez por partido («Ana no fue convocada»). */
     public function notCalled(Event $event, array $playerIds): int
     {
@@ -270,7 +297,15 @@ final class EventNotifier
                         $parts[] = $n.' '.mb_strtolower($names[$code]);
                     }
                 }
-                $line .= ' '.$player->first_name.($parts ? ': '.implode(', ', $parts) : ' jugó').($s->minutes_played ? " ({$s->minutes_played} min)" : '').'.';
+                $full = $event->team->sport->periods && $event->team->sport->period_minutes ? $event->team->sport->periods * $event->team->sport->period_minutes : null;
+                if ($parts) {
+                    $line .= ' '.$player->first_name.': '.implode(', ', $parts).'.';
+                }
+                if ($s->minutes_played) {
+                    $line .= ' '.$player->first_name.($full && $s->minutes_played >= $full ? " jugó todo el partido ({$s->minutes_played}')." : " jugó {$s->minutes_played} minutos.");
+                } elseif (! $parts) {
+                    $line .= ' '.$player->first_name.' jugó.';
+                }
             }
 
             $this->notifications->notify(
@@ -300,36 +335,49 @@ final class EventNotifier
             if (! $a->player || ! isset($labels[$a->status]) || ($onlyInjuries && $a->status !== 'injured')) {
                 continue;
             }
+            $name = $a->player->first_name;
             $prefix = "event:{$event->id}:att:{$a->player_id}:";
-            // Borra el registro de avisos de otros estados para que, si vuelve a cambiar, se avise de nuevo.
-            \Illuminate\Support\Facades\DB::table('notification_logs')->whereIn('kind', ['attendance', 'injury'])
-                ->where('ref_key', 'like', $prefix.'%')->where('ref_key', '!=', $prefix.$a->status)->delete();
             if ($a->status === 'injured') {
+                // Borra el registro de avisos de otros estados para que, si vuelve a cambiar, se avise de nuevo.
+                \Illuminate\Support\Facades\DB::table('notification_logs')->whereIn('kind', ['attendance', 'injury'])
+                    ->where('ref_key', 'like', $prefix.'%')->where('ref_key', '!=', $prefix.'injured')->delete();
                 // Urgente: prioridad alta, canal "emergencias"; la App lo repite cada minuto hasta "Enterado".
                 $sent += $this->notifications->notify(
-                    $this->guardiansOf([$a->player_id]),
-                    'injury',
-                    $prefix.'injured',
-                    'Lesión: '.$a->player->first_name,
-                    "{$a->player->first_name} se lesionó en {$event->displayTitle()}.".($a->note ? ' Nota del coach: '.$a->note : ' Comuníquese con el coach.'),
+                    $this->guardiansOf([$a->player_id]), 'injury', $prefix.'injured',
+                    'Lesión: '.$name,
+                    "{$name} se lesionó en {$event->displayTitle()}.".($a->note ? ' Nota del coach: '.$a->note : ' Comuníquese con el coach.'),
                     ['event_id' => $event->id, 'player_id' => $a->player_id, 'team_id' => $event->team_id, 'status' => 'injured', 'note' => (string) $a->note],
-                    $event->organization_id,
-                    $a->player_id,
-                    'emergencias',
+                    $event->organization_id, $a->player_id, 'emergencias',
                 );
+                $a->forceFill(['notified_status' => 'injured'])->save();
 
                 continue;
             }
+
+            // Si después vuelve a lesionarse, se avisa de nuevo.
+            \Illuminate\Support\Facades\DB::table('notification_logs')->where('kind', 'injury')->where('ref_key', $prefix.'injured')->delete();
+            // Un solo aviso con asistencia y titular/suplente. Si ya se había avisado y cambia: rectificación.
+            $role = $a->is_starter === null ? null : ($a->is_starter ? 'Titular' : 'Suplente');
+            $label = $labels[$a->status].($role ? ' · '.$role : '');
+            if ($a->notified_status === $a->status && $a->lineup_notified_starter === $a->is_starter) {
+                continue; // nada nuevo que contar
+            }
+            if ($a->notified_status === $a->status && $role) {
+                [$title, $body] = ['Asistencia: '.$event->displayTitle(), "{$name}: ahora va de {$role}."];
+            } elseif ($a->notified_status !== null) {
+                [$title, $body] = ['Rectificación de asistencia: '.$event->displayTitle(), "Rectificación: {$name} ".mb_strtolower(mb_substr($label, 0, 1)).mb_substr($label, 1).'.'];
+            } else {
+                [$title, $body] = ['Asistencia: '.$event->displayTitle(), "{$name}: {$label}."];
+            }
             $sent += $this->notifications->notify(
-                $this->guardiansOf([$a->player_id]),
-                'attendance',
-                $prefix.$a->status,
-                'Asistencia: '.$event->displayTitle(),
-                "{$a->player->first_name}: {$labels[$a->status]}.",
-                ['event_id' => $event->id, 'player_id' => $a->player_id, 'team_id' => $event->team_id, 'status' => $a->status],
-                $event->organization_id,
-                $a->player_id,
+                $this->guardiansOf([$a->player_id]), 'attendance', $prefix.$a->status.':'.now()->format('YmdHisu'),
+                $title, $body,
+                ['event_id' => $event->id, 'player_id' => $a->player_id, 'team_id' => $event->team_id, 'status' => $a->status,
+                    'is_starter' => $a->is_starter === null ? '' : ($a->is_starter ? 'true' : 'false')],
+                $event->organization_id, $a->player_id,
             );
+            $a->forceFill(['notified_status' => $a->status, 'lineup_notified_starter' => $a->is_starter]
+                + ($a->is_starter !== null ? ['lineup_notified_at' => now()] : []))->save();
         }
 
         return $sent;

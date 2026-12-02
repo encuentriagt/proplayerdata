@@ -328,7 +328,7 @@ final class EventNotifier
     public function attendance(Event $event, array $playerIds, bool $onlyInjuries = false): int
     {
         $event->loadMissing('team');
-        $labels = ['present' => 'Asiste', 'excused' => 'No asiste (con aviso)', 'injured' => 'No asiste (lesionado)', 'absent' => 'No asiste (sin justificar)', 'late' => 'Llegó tarde'];
+        $labels = ['present' => 'Asiste', 'excused' => 'No asiste (con aviso)', 'injured' => 'Lesión', 'absent' => 'No asiste (sin justificar)', 'late' => 'Llegó tarde'];
         $rows = \App\Models\Attendance::with('player')->where('event_id', $event->id)->whereIn('player_id', $playerIds)->get();
         $sent = 0;
         foreach ($rows as $a) {
@@ -347,7 +347,8 @@ final class EventNotifier
             if ($a->notified_status === $a->status && $role) {
                 [$title, $body] = ['Asistencia: '.$event->displayTitle(), "{$name}: ahora va de {$role}."];
             } elseif ($a->notified_status !== null) {
-                [$title, $body] = ['Rectificación de asistencia: '.$event->displayTitle(), "Rectificación: {$name} ".mb_strtolower(mb_substr($label, 0, 1)).mb_substr($label, 1).'.'];
+                $verb = ['present' => 'asiste', 'late' => 'llegó tarde', 'excused' => 'no asiste (con aviso)', 'absent' => 'no asiste (sin justificar)', 'injured' => 'no asiste por lesión'][$a->status];
+                [$title, $body] = ['Rectificación de asistencia: '.$event->displayTitle(), "Rectificación: {$name} {$verb}".($role ? ' · '.$role : '').'.'];
             } else {
                 [$title, $body] = ['Asistencia: '.$event->displayTitle(), "{$name}: {$label}."];
             }

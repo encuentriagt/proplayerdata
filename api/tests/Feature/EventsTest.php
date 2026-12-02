@@ -266,14 +266,14 @@ class EventsTest extends TestCase
             ->assertOk()->assertJsonPath('data.notified', 0);
         // Al publicar: aviso normal de asistencia.
         $this->as($coach)->postJson($this->base."/events/{$id}/publish")->assertOk();
-        $this->assertSame('Ana: No asiste (lesionado).', $q()->value('body'));
+        $this->assertSame('Ana: Lesión.', $q()->value('body'));
         $this->assertSame(0, $inj()->count());
 
         // Guardar igual no repite; corregir avisa solo al que cambió.
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured']]])->assertJsonPath('data.notified', 0);
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present']]])->assertJsonPath('data.notified', 1);
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured']]])->assertJsonPath('data.notified', 1);
-        $this->assertSame('Rectificación: Ana no asiste (lesionado).', $q()->latest('id')->value('body'));
+        $this->assertSame('Rectificación: Ana no asiste por lesión.', $q()->latest('id')->value('body'));
         $this->assertSame([3, 0], [$q()->count(), $inj()->count()]);
 
         // status null quita la marca; "late" ya no se acepta.

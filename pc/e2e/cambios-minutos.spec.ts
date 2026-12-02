@@ -86,7 +86,7 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   expect(JSON.stringify(sheet.body)).not.toContain('minutes_manual')
 })
 
-test('Reloj: «Iniciar partido» llena el minuto de los cambios y «Finalizar partido» publica', async ({ page }) => {
+test('Cronómetro: Iniciar, Pausa, Reanudar y Fin del partido; el minuto de los cambios se llena solo', async ({ page }) => {
   await page.clock.install() // hora actual: el reloj de la API (simulada) anota la hora real
   const api = mockApi(page)
   await page.goto('/colegio-demo/login')
@@ -103,25 +103,33 @@ test('Reloj: «Iniciar partido» llena el minuto de los cambios y «Finalizar pa
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
   const reloj = page.getByRole('region', { name: 'Reloj del partido' })
   await reloj.getByRole('button', { name: 'Iniciar partido' }).click()
-  await expect(reloj.getByText("1'")).toBeVisible()
-  await expect(reloj.getByText(/1\.er tiempo/)).toBeVisible()
+  const crono = reloj.getByRole('timer')
+  await expect(crono).toHaveText('00:00')
+  await expect(reloj.getByText(/tiempo ·/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Reiniciar reloj' })).toBeVisible()
 
-  // 24 min después: minuto 25
+  // 24 min después: cronómetro 24:00 y el cambio trae el minuto 25
   await page.clock.fastForward('24:00')
-  await expect(reloj.getByText("25'")).toBeVisible()
+  await expect(crono).toHaveText('24:00')
   const cambios = page.getByRole('region', { name: /Cambios/ })
   await cambios.getByRole('button', { name: 'Agregar cambio' }).click()
   await expect(cambios.getByLabel('Minuto')).toHaveValue('25')
 
-  // 2.º tiempo: el minuto sigue desde 41
+  // Pausa (medio tiempo): el cronómetro se detiene
   await cambios.getByRole('button', { name: 'Quitar' }).click()
-  await page.clock.setSystemTime(Date.now()) // vuelve a la hora real (la del simulador)
-  await reloj.getByRole('button', { name: 'Iniciar 2.º tiempo' }).click()
-  await expect(reloj.getByText("41'")).toBeVisible()
-  await expect(reloj.getByRole('button', { name: /Iniciar/ })).toHaveCount(0)
+  await reloj.getByRole('button', { name: 'Pausa' }).click()
+  await expect(reloj.getByText('En pausa')).toBeVisible()
+  await page.clock.fastForward('10:00')
+  await expect(crono).toHaveText('24:00')
 
-  // Al final de la ficha: «Finalizar partido»
-  await page.getByRole('button', { name: 'Finalizar partido' }).click()
+  // Reanudar: sigue desde el 2.º tiempo (40:00 en un partido de 2×40)
+  await page.clock.setSystemTime(Date.now()) // vuelve a la hora real (la del simulador)
+  await reloj.getByRole('button', { name: 'Reanudar' }).click()
+  await expect(crono).toHaveText('40:00')
+  await expect(reloj.getByRole('button', { name: 'Pausa' })).toHaveCount(0) // último tiempo
+
+  // «Fin del partido» en el cronómetro: confirma y publica
+  await reloj.getByRole('button', { name: 'Fin del partido' }).click()
   const dialog = page.getByRole('dialog', { name: '¿Finalizar el partido y publicar el resultado?' })
   await expect(dialog.getByText(/Quien sigue en la cancha suma hasta el minuto 80/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Publicar', exact: true }).click()

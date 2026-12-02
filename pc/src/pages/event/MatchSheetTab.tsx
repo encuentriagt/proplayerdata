@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, BellRing, Check, ChevronDown, Clock, Flag, Minus, Pencil, Play, Plus, Target, Trash2 } from 'lucide-react'
+import { ArrowRight, BellRing, Check, ChevronDown, Clock, Flag, Minus, Pause, Pencil, Play, Plus, RotateCcw, Target, Trash2 } from 'lucide-react'
 import { useOrg } from '../../lib/org'
 import { usePcMutation, useRoster } from '../../lib/queries'
 import { ApiError } from '../../lib/api'
 import {
-  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, rivalScore, saveDraft, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
+  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, clockSeconds, mmss, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, rivalScore, saveDraft, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
   type LineupRow, type SheetState,
 } from '../../lib/matchSheet'
 import { fmt } from '../../lib/dates'
@@ -181,10 +181,18 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         <Alert tone="info">El resultado ya está publicado. Cada corrección queda publicada; si cambia el marcador, se avisará a los padres.</Alert>
       )}
 
-      {/* Reloj: «Iniciar partido» y cada tiempo; el minuto de los cambios se llena solo */}
+      {/* Cronómetro: Iniciar → Pausa / Reanudar → Fin del partido. El minuto de los cambios se llena solo. */}
       {live && !!sport.period_minutes && (
-        <MatchClockCard starts={clock.starts} periods={sport.periods ?? 1} periodMinutes={sport.period_minutes}
-          onStart={clock.next} onReset={clock.restart} busy={clock.busy} error={clock.error} />
+        <div className="space-y-1">
+          <MatchClockCard starts={clock.starts} periods={sport.periods ?? 1} periodMinutes={sport.period_minutes} pausedAt={clock.pausedAt}
+            onStart={clock.next} onPause={clock.pause} onResume={clock.next} busy={clock.busy} error={clock.error}
+            onFinish={() => { save.reset(); setConfirmPublish(true) }} finishDisabled={save.isPending || state.subs.some((x) => x.saved === false)} />
+          {clock.starts.length > 0 && (
+            <div className="flex justify-end">
+              <button className="btn-ghost min-h-9 text-sm" disabled={clock.busy} onClick={clock.restart}><RotateCcw className="size-4" aria-hidden /> Reiniciar reloj</button>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Marcador */}
@@ -390,7 +398,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
               <input className="input w-28" type="number" inputMode="numeric" min={1} max={600} value={state.duration ?? ''}
                 onChange={(e) => { const v = e.target.value === '' ? null : Math.min(600, Math.max(1, Number(e.target.value) || 1)); updateSubs((s) => ({ ...s, duration: v })) }} />
             </label>
-            <button className="btn-ghost text-sm" onClick={() => updateSubs((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: clockMinute(clock.starts, sport.period_minutes)?.minute ?? null, saved: false }] }))}>
+            <button className="btn-ghost text-sm" onClick={() => updateSubs((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: clockMinute(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now())?.minute ?? null, saved: false }] }))}>
               <Plus className="size-4" aria-hidden /> Agregar cambio
             </button>
           </div>
@@ -479,8 +487,8 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       )}
 
       {/* Acciones fijas abajo para el celular */}
-      {/* Celular: barra fija abajo. Escritorio: arriba a la derecha (diseño). */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 p-3 backdrop-blur lg:static lg:order-first lg:border-0 lg:bg-transparent lg:p-0">
+      {/* Celular: barra fija abajo. Escritorio: al final, debajo de «Finalizar partido» (pedido del dueño). */}
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
         <div className="mx-auto flex max-w-6xl gap-2 lg:justify-end">
           {!published && (
             <button className="btn-secondary flex-1 sm:flex-none" disabled={save.isPending} onClick={() => save.mutate(false)}>
@@ -519,43 +527,50 @@ function useMatchClock(event: EventDetail) {
     invalidate: [['event', event.id]],
     onSuccess: (r) => setLocal(r.clock),
   })
+  // Pausa: la API aún no la guarda (pedido al backend); vive en este navegador, por tiempo. «Reanudar» inicia el siguiente tiempo.
+  const pauseKey = `ppd.pc.pause.${event.id}.${starts.length}`
+  const [pausedAt, setPausedAt] = useState<number | null>(() => Number(localStorage.getItem(pauseKey)) || null)
+  useEffect(() => { setPausedAt(Number(localStorage.getItem(pauseKey)) || null) }, [pauseKey])
   return {
-    starts, busy: kickoff.isPending, error: kickoff.error,
-    next: () => kickoff.mutate({ period: starts.length + 1 }),
-    restart: () => kickoff.mutate({ period: Math.max(1, starts.length), restart: true }),
+    starts, pausedAt, busy: kickoff.isPending, error: kickoff.error,
+    next: () => kickoff.mutate({ period: starts.length + 1 }, { onSuccess: () => localStorage.removeItem(pauseKey) }),
+    pause: () => { const t = Date.now(); localStorage.setItem(pauseKey, String(t)); setPausedAt(t) },
+    restart: () => kickoff.mutate({ period: Math.max(1, starts.length), restart: true }, { onSuccess: () => { localStorage.removeItem(pauseKey); setPausedAt(null) } }),
   }
 }
 
-const ORDINAL = ['1.er', '2.º', '3.er', '4.º', '5.º', '6.º']
-
-/** «Iniciar partido» → minuto de juego en vivo; «Iniciar 2.º tiempo» en el medio tiempo. */
-function MatchClockCard({ starts, periods, periodMinutes, onStart, onReset, busy, error }: { starts: string[]; periods: number; periodMinutes: number; onStart: () => void; onReset: () => void; busy: boolean; error: unknown }) {
+/** Cronómetro del partido: Iniciar partido → Pausa (medio tiempo) → Reanudar → Fin del partido. */
+function MatchClockCard({ starts, periods, periodMinutes, pausedAt, onStart, onPause, onResume, onFinish, finishDisabled, busy, error }: {
+  starts: string[]; periods: number; periodMinutes: number; pausedAt: number | null
+  onStart: () => void; onPause: () => void; onResume: () => void; onFinish: () => void; finishDisabled: boolean; busy: boolean; error: unknown
+}) {
   const [now, setNow] = useState(() => Date.now())
+  const running = starts.length > 0 && !pausedAt
   useEffect(() => {
-    if (!starts.length) return
+    if (!running) return
     setNow(Date.now())
-    const t = setInterval(() => setNow(Date.now()), 15_000)
+    const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
-  }, [starts.length])
-  const c = clockMinute(starts, periodMinutes, now)
-  const tiempo = (n: number) => `${ORDINAL[n - 1] ?? `${n}.º`} tiempo`
+  }, [running, starts.length])
+  const secs = clockSeconds(starts, periodMinutes, pausedAt ?? now)
+  const green = 'btn bg-ok text-white hover:brightness-110 active:brightness-95 disabled:opacity-60'
   return (
     <section aria-labelledby="clock-h" className="card flex flex-wrap items-center justify-between gap-3 p-4">
       <h2 id="clock-h" className="sr-only">Reloj del partido</h2>
-      {c ? (
-        <p className="flex items-baseline gap-2" aria-live="polite">
-          <span className="num text-4xl">{c.minute}'</span>
-          <span className="text-sm text-muted">{tiempo(c.period)} · el minuto de los cambios se llena solo</span>
-        </p>
-      ) : (
-        <p className="text-sm text-muted">Al iniciar, la ficha lleva el minuto de juego y lo pone en cada cambio.</p>
-      )}
-      <div className="flex gap-2">
-        {c && <button className="btn-ghost text-sm" disabled={busy} onClick={onReset}>Reiniciar este tiempo</button>}
-        {(!c || c.period < periods) && (
-          <button className="btn bg-ok text-white hover:brightness-110 active:brightness-95 disabled:opacity-60" disabled={busy} onClick={onStart}>
-            <Play className="size-5" aria-hidden /> {c ? `Iniciar ${tiempo(c.period + 1)}` : 'Iniciar partido'}
-          </button>
+      <p className="flex items-center gap-3">
+        <span role="timer" aria-label={`Cronómetro ${mmss(secs ?? 0)}`} className={`num text-5xl tabular-nums ${pausedAt ? 'text-muted' : ''}`}>{mmss(secs ?? 0)}</span>
+        {pausedAt && <span className="chip bg-warn-bg px-2.5 py-1 text-[13px] text-warn-ink">En pausa</span>}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {!starts.length ? (
+          <button className={green} disabled={busy} onClick={onStart}><Play className="size-5" aria-hidden /> Iniciar partido</button>
+        ) : pausedAt ? (
+          starts.length < periods && <button className={green} disabled={busy} onClick={onResume}><Play className="size-5" aria-hidden /> Reanudar</button>
+        ) : (
+          starts.length < periods && <button className="btn-secondary" disabled={busy} onClick={onPause}><Pause className="size-5" aria-hidden /> Pausa</button>
+        )}
+        {starts.length > 0 && (
+          <button className="btn-primary" disabled={finishDisabled} onClick={onFinish}><Flag className="size-5" aria-hidden /> Fin del partido</button>
         )}
       </div>
       {error != null && <div className="w-full"><ErrorAlert error={error} /></div>}

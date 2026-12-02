@@ -191,6 +191,18 @@ export function clockMinute(starts: string[], periodMinutes: number | null | und
   return { period, minute: (period - 1) * periodMinutes + elapsed + 1 }
 }
 
+/** Segundos de juego para el cronómetro: tiempos anteriores completos + lo que va del actual (hasta `now`). */
+export function clockSeconds(starts: string[], periodMinutes: number | null | undefined, now = Date.now()): number | null {
+  if (!starts.length || !periodMinutes) return null
+  const period = starts.length
+  return (period - 1) * periodMinutes * 60 + Math.max(0, Math.floor((now - new Date(starts[period - 1]).getTime()) / 1000))
+}
+
+/** 754 → «12:34» */
+export function mmss(seconds: number): string {
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 /** Por qué no se puede guardar el cambio `index` todavía (null = se puede). */
 export function subError(s: SheetState, index: number, unlimited = false): string | null {
   const x = s.subs[index]

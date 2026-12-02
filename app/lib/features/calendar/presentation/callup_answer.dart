@@ -19,12 +19,38 @@ class CallupAnswer extends ConsumerStatefulWidget {
     required this.eventId,
     required this.childName,
     required this.callup,
+    this.onSent,
   });
 
   final int childId;
   final int eventId;
   final String childName;
   final Callup callup;
+
+  /// Se llamó cuando la respuesta llegó al coach y al colegio.
+  final VoidCallback? onSent;
+
+  /// El padre ya respondió completo (no asiste, o asiste con ida y regreso).
+  static bool isAnswered(Callup c) => _complete(
+    _clean((
+      response: c.response,
+      to: c.transportTo,
+      from: c.transportFrom,
+      toOther: c.transportToOther,
+      fromOther: c.transportFromOther,
+    )),
+  );
+
+  /// Falta responder: convocado, sin respuesta completa, evento a futuro.
+  static bool isPending(CalendarEvent e, Callup? c) {
+    final start = e.startsAt == null ? null : DateTime.tryParse(e.startsAt!);
+    return c != null &&
+        c.isCalled &&
+        !isAnswered(c) &&
+        !e.isCancelled &&
+        start != null &&
+        start.isAfter(DateTime.now());
+  }
 
   /// Se puede responder si está convocado, el evento no se canceló y todavía
   /// no empezó.
@@ -129,6 +155,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
           );
       if (!mounted) return;
       setState(() => _sent = answer);
+      widget.onSent?.call();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(

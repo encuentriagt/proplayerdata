@@ -51,9 +51,8 @@ test('Asistencia: Titular o Suplente a quien llegó; al guardar se avisa junto c
     { player_id: 15, status: 'present', is_starter: true },
     { player_id: 18, status: 'late', is_starter: false },
   ]))
-  // El aviso de titular/suplente sale con el mismo guardado
-  await expect.poll(() => api.calls.filter((c) => c.path.endsWith('/lineup-notify')).length).toBe(1)
-  expect(api.calls.filter((c) => c.path.endsWith('/lineup-notify')).at(-1)!.headers['idempotency-key']).toBeTruthy()
+  // Titular/suplente va en el mismo aviso de asistencia (v1.26): no se llama a lineup-notify
+  expect(api.calls.some((c) => c.path.endsWith('/lineup-notify'))).toBe(false)
 
   // Luis pasa a titular: solo él queda por avisar
   await luis.getByRole('button', { name: 'Titular' }).click()
@@ -62,7 +61,6 @@ test('Asistencia: Titular o Suplente a quien llegó; al guardar se avisa junto c
   await expect(page.getByRole('dialog').getByText('Luis (Llegó tarde · Titular)')).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
   await expect(page.getByText('Rectificación enviada solo a los padres de Luis.')).toBeVisible()
-  await expect.poll(() => api.calls.filter((c) => c.path.endsWith('/lineup-notify')).length).toBe(2)
 
   // Si Ana pasa a «No asiste», ya no se marca titular y no se envía is_starter
   await page.getByRole('group', { name: 'Asistencia de Ana López' }).getByRole('button', { name: /Asiste \(tocar para quitar\)/ }).click()
@@ -75,9 +73,9 @@ test('Asistencia: Titular o Suplente a quien llegó; al guardar se avisa junto c
   // La ficha se llena con Titular desde la asistencia
   await page.getByRole('tab', { name: 'Ficha del partido' }).click()
   await expect(page.getByRole('heading', { name: 'Jugadores' })).toBeVisible()
-  const luisSheet = page.getByRole('group', { name: 'Titular o suplente: Luis Pérez' }).filter({ visible: true })
-  if (await luisSheet.count()) await expect(luisSheet.getByRole('button', { pressed: true })).toHaveText(/^Tit/)
-  else await expect(page.locator('button[aria-expanded]', { hasText: 'Luis Pérez' })).toContainText('Titular')
+  await expect(page.getByRole('group', { name: /Titular o suplente/ })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Minutos jugados' }).getByText('Luis Pérez')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Minutos jugados' }).getByText('Titular · en la cancha')).toBeVisible()
 })
 
 test('Asistencia: en borrador no se avisa la alineación y en entrenos no hay titulares', async ({ page }) => {

@@ -13,20 +13,16 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
     const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: true,
         callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
-    return (await r.json()).data.id
+    const ev = (await r.json()).data.id
+    // Titular / Suplente se marca en Asistencia (la ficha ya no lo edita): Ana titular, Luis suplente
+    await fetch(`/api/pc/orgs/colegio-demo/events/${ev}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: false }] }) })
+    return ev
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
   await expect(page.getByRole('heading', { name: 'Jugadores' })).toBeVisible()
-
-  // Ana titular, Luis suplente
-  const starter = async (name: string, label: 'Titular' | 'Tit.' | 'Suplente' | 'Sup.') => {
-    const group = page.getByRole('group', { name: `Titular o suplente: ${name}` }).filter({ visible: true })
-    if (!(await group.count())) await page.locator('button[aria-expanded]', { hasText: name }).click()
-    await group.getByRole('button', { name: new RegExp(`^${label.replace('.', '\\.')}`) }).click()
-  }
-  const mobile = (await page.getByRole('group', { name: 'Titular o suplente: Ana López' }).filter({ visible: true }).count()) === 0
-  await starter('Ana López', mobile ? 'Titular' : 'Tit.')
-  await starter('Luis Pérez', mobile ? 'Suplente' : 'Sup.')
+  // La ficha ya no tiene Titular / Suplente
+  await expect(page.getByRole('group', { name: /Titular o suplente/ })).toHaveCount(0)
 
   const cambios = page.getByRole('region', { name: /Cambios/ })
   await expect(cambios.getByLabel('Duración del partido (min)')).toHaveValue('80')
@@ -48,6 +44,22 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(minutos.getByLabel('Ana López: 80 minutos al final')).toBeVisible()
   await expect(minutos.getByText('Luis Pérez')).toHaveCount(0)
   await expect(cambios.getByText('Los cambios sin guardar no cuentan')).toBeVisible()
+  await cambios.getByRole('button', { name: 'Guardar cambio' }).click()
+  await expect(cambios.getByRole('listitem', { name: "Cambio 1: sale #9 Ana López, entra #1 Luis Pérez, minuto 10" })).toBeVisible()
+  // En vivo (v1.26): se registra en la API y se avisa a los padres de quien entra y de quien sale
+  await expect(cambios.getByText("Cambio guardado. Se avisó a los padres de Luis (entró al 10') y de Ana (salió · jugó 10 minutos).")).toBeVisible()
+  const post = api.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/substitutions')).at(-1)!
+  expect(post.body).toEqual({ out_player_id: 15, in_player_id: 18, minute: 10 })
+  expect(post.headers['idempotency-key']).toBeTruthy()
+
+  // «Quitar» lo borra en la API (sin aviso) y se vuelve a registrar
+  await cambios.getByRole('button', { name: 'Quitar cambio 1' }).click()
+  await expect.poll(() => api.calls.filter((c) => c.method === 'DELETE' && /\/substitutions\/\d+$/.test(c.path)).length).toBe(1)
+  await expect(cambios.getByText('Sin cambios registrados.')).toBeVisible()
+  await cambios.getByRole('button', { name: 'Agregar cambio' }).click()
+  await cambios.getByRole('combobox', { name: 'Sale', exact: true }).selectOption({ label: '#9 Ana López' })
+  await cambios.getByRole('combobox', { name: 'Entra', exact: true }).selectOption({ label: '#1 Luis Pérez' })
+  await cambios.getByLabel('Minuto').fill('10')
   await cambios.getByRole('button', { name: 'Guardar cambio' }).click()
   await expect(cambios.getByRole('listitem', { name: "Cambio 1: sale #9 Ana López, entra #1 Luis Pérez, minuto 10" })).toBeVisible()
   await expect(cambios.getByRole('combobox', { name: 'Sale', exact: true })).toHaveCount(0)
@@ -75,7 +87,7 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
 })
 
 test('Reloj: «Iniciar partido» llena el minuto de los cambios y «Finalizar partido» publica', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-11-30T10:00:00-06:00') })
+  await page.clock.install() // hora actual: el reloj de la API (simulada) anota la hora real
   const api = mockApi(page)
   await page.goto('/colegio-demo/login')
   await page.getByLabel('Correo electrónico').fill('coach@demo.gt')
@@ -103,6 +115,7 @@ test('Reloj: «Iniciar partido» llena el minuto de los cambios y «Finalizar pa
 
   // 2.º tiempo: el minuto sigue desde 41
   await cambios.getByRole('button', { name: 'Quitar' }).click()
+  await page.clock.setSystemTime(Date.now()) // vuelve a la hora real (la del simulador)
   await reloj.getByRole('button', { name: 'Iniciar 2.º tiempo' }).click()
   await expect(reloj.getByText("41'")).toBeVisible()
   await expect(reloj.getByRole('button', { name: /Iniciar/ })).toHaveCount(0)

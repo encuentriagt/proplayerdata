@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, BellRing, Check, ChevronDown, Clock, Flag, Minus, Pencil, Play, Plus, Target, Trash2 } from 'lucide-react'
 import { useOrg } from '../../lib/org'
 import { usePcMutation, useRoster } from '../../lib/queries'
+import { ApiError } from '../../lib/api'
 import {
-  CONCEDED, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, rivalScore, saveDraft, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
+  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, rivalScore, saveDraft, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
   type LineupRow, type SheetState,
 } from '../../lib/matchSheet'
 import { fmt } from '../../lib/dates'
@@ -20,13 +21,18 @@ export function MatchSheetTab({ event }: { event: EventDetail }) {
 
 function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEntry[]; sport: EventDetail['sport'] }) {
   const { slug } = useOrg()
-  const serverState = useMemo(() => sheetFromEvent(event, roster), [event, roster])
+  // Sin ficha guardada, los minutos de titulares y cambios se calculan desde el inicio.
+  const serverState = useMemo(() => { const st = sheetFromEvent(event, roster); return event.lineup.length ? st : withMinutes(st) }, [event, roster])
   const [draft] = useState(() => loadDraft(slug, event.id))
   const [state, setState] = useState<SheetState>(serverState)
   const [draftOffer, setDraftOffer] = useState(!!draft)
   const [result, setResult] = useState<{ published: boolean; correction: boolean; warnings: string[] } | null>(null)
   const [confirmPublish, setConfirmPublish] = useState(false)
-  const clock = useMatchClock(slug, event.id)
+  const clock = useMatchClock(event)
+  // En vivo (v1.26): partido publicado, no cancelado y sin resultado final. Los cambios y el reloj se guardan en la API.
+  const live = !event.is_draft && event.status !== 'cancelled' && !event.result_published_at
+  const [subNotice, setSubNotice] = useState<string | null>(null)
+  const [subFail, setSubFail] = useState<{ i: number; msg: string } | null>(null)
   const [open, setOpen] = useState<number | null>(null)
   const touched = useRef(false)
 
@@ -34,6 +40,22 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   useEffect(() => {
     if (touched.current) saveDraft(slug, event.id, state)
   }, [state, slug, event.id])
+
+  // Al guardar la ficha, la API reemplaza las acciones y los cambios reciben id nuevos: se vuelven a tomar.
+  useEffect(() => {
+    const live = event.actions.filter((x) => x.type === 'sub_in' && x.id)
+    if (!live.length) return
+    setState((s) => {
+      let changed = false
+      const subs = s.subs.map((x) => {
+        if (x.saved === false) return x
+        const m = live.find((y) => y.player_id === x.in_id && y.related_player_id === x.out_id && (y.minute ?? null) === x.minute)
+        if (m?.id && m.id !== x.id) { changed = true; return { ...x, id: m.id } }
+        return x
+      })
+      return changed ? { ...s, subs } : s
+    })
+  }, [event.actions])
 
   const update = (fn: (s: SheetState) => SheetState) => {
     touched.current = true
@@ -49,7 +71,6 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
     invalidate: [['event', event.id], ['events']],
     onSuccess: (r, publish) => {
       clearDraft(slug, event.id)
-      if (publish) clock.reset()
       touched.current = false
       setConfirmPublish(false)
       setResult({ published: publish, correction: published, warnings: r.warnings ?? [] })
@@ -57,6 +78,52 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   })
 
   const rosterById = new Map(roster.map((r) => [r.id, r]))
+  const first = (id: number | null) => (id !== null ? rosterById.get(id)?.first_name : undefined) ?? 'el jugador'
+
+  type SubVars = { i: number; out_id: number; in_id: number; minute: number }
+  const postSub = usePcMutation<SubVars, { substitution: { id: number }; notified: number; minutes_out: number | null }>({
+    method: 'POST', path: `events/${event.id}/substitutions`, idempotent: true,
+    body: (v) => ({ out_player_id: v.out_id, in_player_id: v.in_id, minute: v.minute }),
+    onSuccess: (r, v) => {
+      update((s) => saveSub(s, v.i, r.substitution.id))
+      setSubNotice(`Cambio guardado. Se avisó a los padres de ${first(v.in_id)} (entró al ${v.minute}') y de ${first(v.out_id)} (salió${r.minutes_out !== null && r.minutes_out !== undefined ? ` · jugó ${r.minutes_out} minutos` : ''}).`)
+    },
+  })
+  const delSub = usePcMutation<{ i: number; id: number; reopen: boolean }>({
+    method: 'DELETE', path: (v) => `events/${event.id}/substitutions/${v.id}`, body: () => undefined,
+    onSuccess: (_r, v) => {
+      updateSubs((s) => ({ ...s, subs: v.reopen ? s.subs.map((x, j) => (j === v.i ? { ...x, saved: false, id: undefined } : x)) : s.subs.filter((_, j) => j !== v.i) }))
+    },
+  })
+  const subErrorText = (e: unknown) => {
+    if (!(e instanceof ApiError)) return 'No se pudo guardar el cambio. Intente de nuevo.'
+    if (e.code === 'not_on_field') return 'Quien sale no está en la cancha. Revise que esté marcado como Titular en Asistencia (o que haya entrado en un cambio guardado).'
+    if (e.code === 'already_on_field') return 'Quien entra ya está en la cancha.'
+    return e.message
+  }
+  /** «Guardar cambio»: en vivo se registra en la API (avisa a los padres); si no, solo en la ficha. */
+  const saveSubAt = (i: number) => {
+    const x = state.subs[i]
+    setSubNotice(null); setSubFail(null)
+    if (!live || x.out_id === null || x.in_id === null || x.minute === null) return update((s) => saveSub(s, i))
+    const vars = { i, out_id: x.out_id, in_id: x.in_id, minute: x.minute }
+    // La API sabe quién está en la cancha por la ficha guardada: si hay titulares u otros datos sin guardar, se guardan antes.
+    const before = touched.current ? save.mutateAsync(false).then(() => setResult(null)) : Promise.resolve()
+    before.then(() => postSub.mutate(vars, {
+      onError: (e) => {
+        // Ya no se puede en vivo (p. ej. se publicó el resultado en otro dispositivo): queda solo en la ficha.
+        if (e instanceof ApiError && e.code === 'substitution_not_allowed') update((s) => saveSub(s, i))
+        else setSubFail({ i, msg: subErrorText(e) })
+      },
+    })).catch((e) => setSubFail({ i, msg: subErrorText(e) }))
+  }
+  /** «Quitar» o «Editar» un cambio guardado en la API (sin aviso a los padres). */
+  const dropSub = (i: number, reopen: boolean) => {
+    const x = state.subs[i]
+    setSubNotice(null); setSubFail(null)
+    if (live && x.id) return delSub.mutate({ i, id: x.id, reopen }, { onError: (e) => setSubFail({ i, msg: e instanceof ApiError ? e.message : 'No se pudo quitar el cambio.' }) })
+    updateSubs((s) => ({ ...s, subs: reopen ? s.subs.map((y, j) => (j === i ? { ...y, saved: false } : y)) : s.subs.filter((_, j) => j !== i) }))
+  }
   // Jugadores de la ficha: plantilla activa + quien ya esté en la alineación aunque ya no esté activo.
   const players = roster.filter((r) => r.active || state.lineup[r.id]?.played)
   // Todas cuentan para el marcador; en pantalla solo las visibles (sin asistencia, autogol ni atajada).
@@ -98,7 +165,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         <Alert tone="warning" title="Hay un borrador sin enviar en este dispositivo">
           Guardado el {fmt(draft.savedAt, "d 'de' MMM, HH:mm")}.
           <div className="mt-2 flex gap-2">
-            <button className="btn-primary min-h-9 text-sm" onClick={() => { touched.current = true; setState({ ...draft.state, duration: draft.state.duration ?? matchLength(sport) }); setDraftOffer(false) }}>Recuperar borrador</button>
+            <button className="btn-primary min-h-9 text-sm" onClick={() => { touched.current = true; setState(withMinutes({ ...draft.state, lineup: applyAttendanceStarters(structuredClone(draft.state.lineup), event), duration: draft.state.duration ?? matchLength(sport) })); setDraftOffer(false) }}>Recuperar borrador</button>
             <button className="btn-secondary min-h-9 text-sm" onClick={() => { clearDraft(slug, event.id); setDraftOffer(false) }}>Descartar</button>
           </div>
         </Alert>
@@ -115,9 +182,9 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       )}
 
       {/* Reloj: «Iniciar partido» y cada tiempo; el minuto de los cambios se llena solo */}
-      {!published && !!sport.period_minutes && (
+      {live && !!sport.period_minutes && (
         <MatchClockCard starts={clock.starts} periods={sport.periods ?? 1} periodMinutes={sport.period_minutes}
-          onStart={clock.next} onReset={clock.reset} />
+          onStart={clock.next} onReset={clock.restart} busy={clock.busy} error={clock.error} />
       )}
 
       {/* Marcador */}
@@ -176,9 +243,6 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
 
                 {expanded && (
                   <div className="grid grid-cols-2 gap-3 border-t border-line bg-paper/60 p-3">
-                    <div className="col-span-2">
-                      <StarterToggle name={p.full_name} starter={r.is_starter} onChange={(v) => setRow(p.id, { is_starter: v, played: true })} />
-                    </div>
                     <label className="col-span-2 text-sm">
                       <span className="label">Posición</span>
                       <select className="input" value={r.sport_position_id ?? ''} onChange={(e) => setRow(p.id, { sport_position_id: e.target.value ? Number(e.target.value) : null })}>
@@ -213,7 +277,6 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                 <th className="caps px-3 py-3 font-semibold">Jugó</th>
                 <th className="caps px-1 py-3 font-semibold">#</th>
                 <th className="caps px-3 py-3 font-semibold">Jugador · {playing.length} jugaron</th>
-                <th className="caps px-3 py-3 text-center font-semibold">Titular</th>
                 <th className="caps px-3 py-3 text-center font-semibold">Minutos</th>
                 {statTypes.map((t) => <th key={t.code} className="caps px-2 py-3 text-center font-semibold">{t.name}</th>)}
                 {conceded && <th className="caps px-2 py-3 text-center font-semibold">{conceded.name} <span className="normal-case tracking-normal">(portero)</span></th>}
@@ -236,9 +299,6 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                         <option value="">Sin posición</option>
                         {sport.positions.map((pos) => <option key={pos.id} value={pos.id}>{pos.name}</option>)}
                       </select>
-                    </td>
-                    <td className="px-3 py-2 text-center">
-                      <StarterToggle name={p.full_name} starter={r.is_starter} onChange={(v) => setRow(p.id, { is_starter: v, played: true })} compact />
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-center gap-1.5">
@@ -336,12 +396,13 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
           </div>
         </div>
         {!starters.length && (
-          <p className="mb-2 text-sm text-warn-ink">Marque primero los titulares en «Jugadores»: son los que pueden salir en el primer cambio.</p>
+          <p className="mb-2 text-sm text-warn-ink">Marque los titulares en la pestaña Asistencia: son los que pueden salir en el primer cambio.</p>
         )}
         {state.subs.length === 0 ? <p className="text-sm text-black/60">Sin cambios registrados.</p> : (
           <ol className="space-y-2">
             {state.subs.map((sub, i) => {
-              const remove = () => updateSubs((s) => ({ ...s, subs: s.subs.filter((_, j) => j !== i) }))
+              const remove = () => dropSub(i, false)
+              const rowError = subFail?.i === i ? <p className="w-full text-sm text-err">{subFail.msg}</p> : null
               const name = (id: number | null) => { const p = id !== null ? rosterById.get(id) : undefined; return p ? `${p.jersey_number !== null ? `#${p.jersey_number} ` : ''}${p.full_name}` : '—' }
               if (sub.saved !== false) {
                 // Guardado: cuenta para los minutos. «Editar» lo vuelve a abrir (deja de contar hasta guardarlo otra vez).
@@ -354,10 +415,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                       <span className="text-muted">Entra </span><strong>{name(sub.in_id)}</strong>
                     </span>
                     <span className="flex items-center gap-1 text-xs font-semibold text-ok" title="Guardado"><Check className="size-4" aria-hidden /><span className="sr-only sm:not-sr-only">Guardado</span></span>
-                    <button className="btn-ghost min-h-9 px-2 text-sm" aria-label={`Editar cambio ${i + 1}`} onClick={() => updateSubs((s) => ({ ...s, subs: s.subs.map((x, j) => (j === i ? { ...x, saved: false } : x)) }))}>
+                    <button className="btn-ghost min-h-9 px-2 text-sm" aria-label={`Editar cambio ${i + 1}`} disabled={delSub.isPending} onClick={() => dropSub(i, true)}>
                       <Pencil className="size-4" aria-hidden />
                     </button>
-                    <button className="btn-ghost min-h-9 px-2 text-red-700" aria-label={`Quitar cambio ${i + 1}`} onClick={remove}><Trash2 className="size-5" aria-hidden /></button>
+                    <button className="btn-ghost min-h-9 px-2 text-red-700" aria-label={`Quitar cambio ${i + 1}`} disabled={delSub.isPending} onClick={remove}><Trash2 className="size-5" aria-hidden /></button>
+                    {rowError}
                   </li>
                 )
               }
@@ -379,10 +441,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                     <div className="col-span-3 sm:col-span-1"><NumberInput label="Minuto" value={sub.minute} max={600} onChange={(v) => setSub({ minute: v })} /></div>
                   </div>
                   {complete && err && <p className="text-sm text-warn-ink">{err}</p>}
+                  {rowError}
                   <div className="flex items-center justify-end gap-2">
                     <button className="btn-ghost text-sm text-red-700" onClick={remove}><Trash2 className="size-4" aria-hidden /> Quitar</button>
-                    <button className="btn-primary min-h-10 text-sm" disabled={!!err} onClick={() => update((s) => saveSub(s, i))}>
-                      <Check className="size-4" aria-hidden /> Guardar cambio
+                    <button className="btn-primary min-h-10 text-sm" disabled={!!err || postSub.isPending} onClick={() => saveSubAt(i)}>
+                      <Check className="size-4" aria-hidden /> {postSub.isPending && postSub.variables?.i === i ? 'Guardando…' : 'Guardar cambio'}
                     </button>
                   </div>
                 </li>
@@ -390,6 +453,8 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             })}
           </ol>
         )}
+        {subNotice && <div className="mt-2"><Alert tone="success">{subNotice}</Alert></div>}
+        {live && <p className="mt-2 text-xs text-muted">Al guardar cada cambio se avisa a los padres de quien entra y de quien sale (con sus minutos).</p>}
         {state.subs.some((x) => x.saved === false) && (
           <p className="mt-2 text-xs text-muted">Los cambios sin guardar no cuentan para los minutos jugados ni se envían con la ficha.</p>
         )}
@@ -443,18 +508,28 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   )
 }
 
-/** Reloj guardado en este dispositivo: inicio de cada tiempo. */
-function useMatchClock(slug: string, eventId: number) {
-  const key = `ppd.pc.clock.${slug}.${eventId}`
-  const [starts, setStarts] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(key) ?? '[]') as string[] } catch { return [] } })
-  const store = (v: string[]) => { setStarts(v); if (v.length) localStorage.setItem(key, JSON.stringify(v)); else localStorage.removeItem(key) }
-  return { starts, next: () => store([...starts, new Date().toISOString()]), reset: () => store([]) }
+/** Reloj del partido en la API (v1.26): hora de inicio de cada tiempo; se ve igual en cualquier dispositivo. */
+function useMatchClock(event: EventDetail) {
+  type Clock = NonNullable<EventDetail['clock']>
+  const [local, setLocal] = useState<Clock | null>(null)
+  const periods = (local ?? event.clock)?.periods ?? []
+  const starts = [...periods].sort((a, b) => a.period - b.period).map((p) => p.started_at)
+  const kickoff = usePcMutation<{ period: number; restart?: boolean }, { clock: Clock }>({
+    method: 'POST', path: `events/${event.id}/kickoff`, idempotent: true, body: (v) => v,
+    invalidate: [['event', event.id]],
+    onSuccess: (r) => setLocal(r.clock),
+  })
+  return {
+    starts, busy: kickoff.isPending, error: kickoff.error,
+    next: () => kickoff.mutate({ period: starts.length + 1 }),
+    restart: () => kickoff.mutate({ period: Math.max(1, starts.length), restart: true }),
+  }
 }
 
 const ORDINAL = ['1.er', '2.º', '3.er', '4.º', '5.º', '6.º']
 
 /** «Iniciar partido» → minuto de juego en vivo; «Iniciar 2.º tiempo» en el medio tiempo. */
-function MatchClockCard({ starts, periods, periodMinutes, onStart, onReset }: { starts: string[]; periods: number; periodMinutes: number; onStart: () => void; onReset: () => void }) {
+function MatchClockCard({ starts, periods, periodMinutes, onStart, onReset, busy, error }: { starts: string[]; periods: number; periodMinutes: number; onStart: () => void; onReset: () => void; busy: boolean; error: unknown }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!starts.length) return
@@ -476,13 +551,14 @@ function MatchClockCard({ starts, periods, periodMinutes, onStart, onReset }: { 
         <p className="text-sm text-muted">Al iniciar, la ficha lleva el minuto de juego y lo pone en cada cambio.</p>
       )}
       <div className="flex gap-2">
-        {c && <button className="btn-ghost text-sm" onClick={onReset}>Reiniciar reloj</button>}
+        {c && <button className="btn-ghost text-sm" disabled={busy} onClick={onReset}>Reiniciar este tiempo</button>}
         {(!c || c.period < periods) && (
-          <button className="btn-primary" onClick={onStart}>
+          <button className="btn bg-ok text-white hover:brightness-110 active:brightness-95 disabled:opacity-60" disabled={busy} onClick={onStart}>
             <Play className="size-5" aria-hidden /> {c ? `Iniciar ${tiempo(c.period + 1)}` : 'Iniciar partido'}
           </button>
         )}
       </div>
+      {error != null && <div className="w-full"><ErrorAlert error={error} /></div>}
     </section>
   )
 }
@@ -650,17 +726,3 @@ function StatStepper({ label, player, value, onMinus, onPlus, hideLabel = false 
   )
 }
 
-/** Titular / Suplente segmentado (diseño "Tit. | Sup."). */
-function StarterToggle({ name, starter, onChange, compact = false }: { name: string; starter: boolean; onChange: (v: boolean) => void; compact?: boolean }) {
-  const opts: [boolean, string][] = [[true, compact ? 'Tit.' : 'Titular'], [false, compact ? 'Sup.' : 'Suplente']]
-  return (
-    <div role="group" aria-label={`Titular o suplente: ${name}`} className="inline-flex rounded-[10px] bg-[#e4e2e1] p-0.5">
-      {opts.map(([v, t]) => (
-        <button key={t} type="button" aria-pressed={starter === v} onClick={() => onChange(v)}
-          className={`min-h-9 rounded-[8px] px-3 text-sm font-semibold ${starter === v ? 'bg-surface text-ink shadow-sm' : 'text-muted'}`}>
-          {t}
-        </button>
-      ))}
-    </div>
-  )
-}

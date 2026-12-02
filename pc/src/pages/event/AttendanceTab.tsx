@@ -1,11 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { fmt } from '../../lib/dates'
-import { useOrg } from '../../lib/org'
 import { ATTENDANCE, ATTENDANCE_ORDER } from '../../lib/labels'
 import { usePcMutation, useRoster } from '../../lib/queries'
 import type { AttendanceStatus, EventDetail } from '../../lib/types'
-import { BellRing, Check, CheckCheck, X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ArrivalLegend, PlayerArrival } from '../../components/PlayerArrival'
@@ -23,7 +20,6 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
   const canStart = (s?: AttendanceStatus) => isMatch && (s === 'present' || s === 'late')
   const [ok, setOk] = useState<false | 'first' | 'correction'>(false)
   // Lesiones avisadas en el último guardado (el aviso urgente sale siempre, aun en borradores y entrenos)
-  const [injuryNotified, setInjuryNotified] = useState<string[]>([])
   const [confirm, setConfirm] = useState(false)
   useEffect(() => setSel(initial), [initial])
 
@@ -42,28 +38,15 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
     }),
     invalidate: [['event', event.id]],
     onSuccess: () => {
-      setInjuryNotified(newInjured.map((p) => p.first_name)); setOk(rectifies ? 'correction' : 'first'); setRectified(changedNames); setConfirm(false)
+      setOk(rectifies ? 'correction' : 'first'); setRectified(changedNames); setConfirm(false)
     },
   })
   // Ya se avisó antes (partido publicado con asistencia guardada): cambiar algo es una rectificación.
   const rectifies = !event.is_draft && event.attendance.length > 0
   const [rectified, setRectified] = useState<string[]>([])
 
-  // Mientras haya lesiones sin «Enterado», se revisa cada 20 s (solo si no hay cambios sin guardar).
-  const { slug } = useOrg()
-  const qc = useQueryClient()
-  const pendingAck = event.attendance.some((a) => a.status === 'injured' && !a.injury_acked_at)
   const starterChanged = (id: number) => canStart(sel[id]) && (starter[id] ?? null) !== (initialStarter[id] ?? null)
-  const unsaved = Object.keys(sel).length !== Object.keys(initial).length || Object.entries(sel).some(([id, s]) => initial[Number(id)] !== s)
-    || Object.keys(sel).some((id) => starterChanged(Number(id)))
-  useEffect(() => {
-    if (!pendingAck || unsaved) return
-    const t = setInterval(() => void qc.invalidateQueries({ queryKey: [slug, 'event', event.id] }), 20_000)
-    return () => clearInterval(t)
-  }, [pendingAck, unsaved, qc, slug, event.id])
-
-  // Jugadores que quedan con Lesión y antes no la tenían: a sus padres les llega un aviso urgente al guardar.
-  const newInjured = (roster.data ?? []).filter((p) => sel[p.id] === 'injured' && initial[p.id] !== 'injured')
+  // «Lesión» en Asistencia = no asiste porque está lesionado (ausencia justificada): aviso normal, no urgente.
 
   if (roster.isLoading) return <Spinner />
   if (roster.isError) return <ErrorAlert error={roster.error} />
@@ -105,7 +88,6 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
             : ok === 'correction'
               ? `Rectificación enviada solo a los padres de ${listNames(rectified)}.`
               : `Asistencia guardada y publicada. Se avisó a los padres${isMatch && (starters || bench) ? ' su asistencia y si va de titular o suplente' : ''}.`}
-          {injuryNotified.length > 0 && ` Se envió el aviso urgente de lesión a los padres de ${listNames(injuryNotified)}.`}
         </Alert>
       )}
       <ErrorAlert error={save.error} />
@@ -133,7 +115,6 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
               </p>
               <p className="truncate text-xs text-muted">{p.position?.name ?? 'Sin posición'}</p>
               {canStart(sel[p.id]) && <LineupState changed={starterChanged(p.id)} />}
-              {initial[p.id] === 'injured' && sel[p.id] === 'injured' && <InjuryAck at={event.attendance.find((a) => a.player_id === p.id)?.injury_acked_at ?? null} />}
             </div>
             <div className="grid w-full grid-cols-5 gap-1 sm:flex sm:w-auto" role="group" aria-label={`Asistencia de ${p.full_name}`}>
               {(() => {
@@ -175,7 +156,7 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
       <p className="text-xs text-muted">A = asiste · NA = no asiste (con aviso) · L = lesión · NJ = no justificado · LT = llegó tarde</p>
 
       <div className="sticky bottom-0 -mx-4 bg-paper/95 px-4 py-3 backdrop-blur">
-        <button className="btn-primary min-h-12 w-full sm:w-auto" disabled={!dirty || save.isPending || !hasChanges} onClick={() => (event.is_draft && !newInjured.length ? save.mutate() : (save.reset(), setConfirm(true)))}>
+        <button className="btn-primary min-h-12 w-full sm:w-auto" disabled={!dirty || save.isPending || !hasChanges} onClick={() => (event.is_draft ? save.mutate() : (save.reset(), setConfirm(true)))}>
           {save.isPending ? 'Enviando…' : rectifies && dirty ? 'Enviar rectificación' : 'Guardar y publicar asistencia'}
         </button>
         {missing > 0 && <p className="mt-1 text-xs text-black/60">Faltan {missing} por marcar (se guardan solo los marcados).</p>}
@@ -187,12 +168,6 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
           <>Solo se avisará a los padres de quien cambió: <strong>{changedPlayers.map((p) => `${p.first_name} (${[sel[p.id] ? ATTENDANCE[sel[p.id]!].label : 'sin marca', canStart(sel[p.id]) && starter[p.id] !== undefined ? (starter[p.id] ? 'Titular' : 'Suplente') : null].filter(Boolean).join(' · ')})`).join(', ')}</strong>.</>
         )}
         {!event.is_draft && !rectifies && <>Se enviará un aviso a la App de los padres o encargados de cada jugador marcado ({Object.values(sel).filter(Boolean).length} jugador{Object.values(sel).filter(Boolean).length === 1 ? '' : 'es'}) con su asistencia{isMatch && (starters || bench) ? ' y si va de titular o suplente' : ''}.</>}
-        {newInjured.length > 0 && (
-          <div className="mt-3 flex gap-2 rounded-[10px] bg-warn-bg p-3 text-warn-ink">
-            <BellRing className="mt-0.5 size-5 shrink-0" aria-hidden />
-            <p><strong>Lesión:</strong> los padres de {listNames(newInjured.map((p) => p.first_name))} recibirán un <strong>aviso urgente</strong> ahora mismo{event.is_draft ? ', aunque la actividad siga en borrador' : ''}. La App se lo repetirá hasta que toquen «Enterado».</p>
-          </div>
-        )}
         <ErrorAlert error={save.error} />
       </ConfirmDialog>
     </div>
@@ -204,18 +179,6 @@ function listNames(names: string[]): string {
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`
 }
 
-/** Junto a una lesión ya guardada: si un padre ya confirmó el aviso urgente. */
-function InjuryAck({ at }: { at: string | null }) {
-  return at ? (
-    <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-ok">
-      <CheckCheck className="size-3.5" aria-hidden /> Padre enterado · {fmt(at, "d 'de' MMM, HH:mm")}
-    </p>
-  ) : (
-    <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-warn-ink">
-      <BellRing className="size-3.5" aria-hidden /> Aviso de lesión enviado · esperando «Enterado»
-    </p>
-  )
-}
 
 /** Bajo el nombre: Titular / Suplente cambiado y aún sin guardar. */
 function LineupState({ changed }: { changed: boolean }) {

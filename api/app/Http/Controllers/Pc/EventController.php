@@ -105,7 +105,7 @@ class EventController extends Controller
             'player_id' => $l->player_id, 'player_name' => $l->player?->fullName(), 'is_starter' => $l->is_starter,
             'sport_position_id' => $l->sport_position_id, 'position_name' => $l->position?->name, 'jersey_number' => $l->jersey_number, 'minutes_played' => $l->minutes_played,
         ])->values();
-        $data['clock'] = $event->clock ?? ['periods' => []];
+        $data['clock'] = ['periods' => collect($event->clock['periods'] ?? [])->map(fn ($p) => $p + ['paused_at' => null])->values()->all()];
         $data['actions'] = $event->actions->map(fn ($a) => [
             'id' => $a->id, 'type' => $a->type, 'stat_code' => $a->statType?->code, 'player_id' => $a->player_id,
             'related_player_id' => $a->related_player_id, 'period' => $a->period, 'minute' => $a->minute,
@@ -584,18 +584,34 @@ class EventController extends Controller
         if ($err = $this->liveMatchError($event, 'kickoff_not_allowed', 'Solo se inicia el reloj en partidos publicados, no cancelados y sin resultado final.')) {
             return $err;
         }
-        $data = $request->validate(['period' => ['required', 'integer', 'min:1', 'max:10'], 'restart' => ['sometimes', 'boolean']]);
-        $clock = DB::transaction(function () use ($event, $data) {
+        $data = $request->validate(['period' => ['required', 'integer', 'min:1', 'max:10'], 'restart' => ['sometimes', 'boolean'], 'pause' => ['sometimes', 'boolean']]);
+        $pause = (bool) ($data['pause'] ?? false);
+        $clock = DB::transaction(function () use ($event, $data, $pause) {
             $locked = Event::whereKey($event->id)->lockForUpdate()->first();
-            $periods = collect($locked->clock['periods'] ?? [])->keyBy('period');
-            if (! $periods->has($data['period']) || ($data['restart'] ?? false)) {
-                $periods[$data['period']] = ['period' => (int) $data['period'], 'started_at' => now()->toIso8601String()];
+            $periods = collect($locked->clock['periods'] ?? [])->keyBy('period')
+                ->map(fn ($p) => $p + ['paused_at' => null]);
+            if ($pause) {
+                // Pausa (fin de ese tiempo): se guarda una vez; «Reanudar» es kickoff del tiempo siguiente.
+                if (! $periods->has($data['period'])) {
+                    return 'clock_not_started';
+                }
+                if ($periods->keys()->contains(fn ($k) => (int) $k > (int) $data['period'])) {
+                    return 'clock_period_closed';
+                }
+                $p = $periods[$data['period']];
+                $p['paused_at'] ??= now()->toIso8601String();
+                $periods[$data['period']] = $p;
+            } elseif (! $periods->has($data['period']) || ($data['restart'] ?? false)) {
+                $periods[$data['period']] = ['period' => (int) $data['period'], 'started_at' => now()->toIso8601String(), 'paused_at' => null];
             }
             $clock = ['periods' => $periods->sortKeys()->values()->all()];
             $locked->forceFill(['clock' => $clock])->save();
 
             return $clock;
         });
+        if (is_string($clock)) {
+            return ApiError::response($clock, $clock === 'clock_not_started' ? 'Ese tiempo no se ha iniciado.' : 'Ya empezó un tiempo posterior: no se puede pausar este.', 422);
+        }
 
         return response()->json(['data' => ['clock' => $clock]]);
     }

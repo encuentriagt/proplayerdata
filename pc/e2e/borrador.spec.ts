@@ -191,16 +191,18 @@ test('Asistencia: A · NA · L · NJ · LT; al elegir queda un solo botón con e
   expect(api.calls.some((c) => c.method === 'PUT' && c.path.endsWith('/attendance'))).toBe(false)
   await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
-  await expect(page.getByText('Asistencia guardada y publicada. Los padres ya la ven en la App.')).toBeVisible()
+  await expect(page.getByText(/^Asistencia guardada y publicada\. Se avisó a los padres\./)).toBeVisible()
   expect(api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/attendance')).at(-1)?.body.records).toEqual([
     { player_id: 15, status: 'injured' }, { player_id: 18, status: 'absent' },
   ])
 
   // Quitar una marca ya guardada: se envía status null para borrar ese registro
   await page.getByRole('group', { name: 'Asistencia de Luis Pérez' }).getByRole('button', { name: /No justificado \(tocar para quitar\)/ }).click()
-  await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
+  // Ya se avisó: el botón pasa a «Enviar rectificación» y solo se avisa a quien cambió
+  await page.getByRole('button', { name: 'Enviar rectificación' }).click()
+  await expect(page.getByRole('dialog', { name: '¿Enviar la rectificación?' }).getByText(/Solo se avisará a los padres de quien cambió: Luis \(sin marca\)/)).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
-  await expect(page.getByText('Asistencia guardada y publicada. Los padres ya la ven en la App.')).toBeVisible()
+  await expect(page.getByText('Rectificación enviada solo a los padres de Luis.')).toBeVisible()
   expect(api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/attendance')).at(-1)?.body.records).toEqual([
     { player_id: 15, status: 'injured' }, { player_id: 18, status: null },
   ])
@@ -382,7 +384,7 @@ test('Asistencia: Llegó tarde (LT) se guarda como late y se cuenta aparte', asy
 
   await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
-  await expect(page.getByText('Asistencia guardada y publicada. Los padres ya la ven en la App.')).toBeVisible()
+  await expect(page.getByText(/^Asistencia guardada y publicada\. Se avisó a los padres/)).toBeVisible()
   expect(api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/attendance')).at(-1)?.body.records).toEqual([
     { player_id: 15, status: 'late' }, { player_id: 18, status: 'present' },
   ])

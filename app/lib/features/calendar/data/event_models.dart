@@ -203,7 +203,9 @@ abstract class Attendance with _$Attendance {
 String attendanceLabel(String status) => switch (status) {
   'present' => 'Asiste',
   'excused' => 'No asiste (con aviso)',
-  'injured' => 'Lesión',
+  // Desde la API v1.28: el niño no asiste porque está lesionado (ausencia
+  // justificada; la alerta urgente «injury» es otra cosa).
+  'injured' => 'Lesión (no asiste)',
   'absent' => 'No justificado',
   'late' => 'Llegó tarde',
   _ => status,

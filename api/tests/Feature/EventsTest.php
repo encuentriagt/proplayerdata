@@ -216,7 +216,16 @@ class EventsTest extends TestCase
         $this->as($coach)->postJson("$url/kickoff", ['period' => 1])->assertOk()->assertJsonCount(1, 'data.clock.periods');
         $t1 = $this->as($coach)->getJson($url)->json('data.clock.periods.0.started_at');
         $this->as($coach)->postJson("$url/kickoff", ['period' => 1])->assertJsonPath('data.clock.periods.0.started_at', $t1); // no lo reinicia
-        $this->as($coach)->postJson("$url/kickoff", ['period' => 2])->assertJsonCount(2, 'data.clock.periods');
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 3, 'pause' => true])->assertStatus(422)->assertJsonPath('error.code', 'clock_not_started');
+        $this->assertNull($this->as($coach)->getJson($url)->json('data.clock.periods.0.paused_at'));
+        $p1 = $this->as($coach)->postJson("$url/kickoff", ['period' => 1, 'pause' => true])->assertOk()->json('data.clock.periods.0.paused_at');
+        $this->assertNotNull($p1);
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 1, 'pause' => true])->assertJsonPath('data.clock.periods.0.paused_at', $p1); // no cambia
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 2])->assertJsonCount(2, 'data.clock.periods')->assertJsonPath('data.clock.periods.1.paused_at', null);
+        $this->as($coach)->getJson($url)->assertJsonPath('data.clock.periods.0.paused_at', $p1);
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 1, 'pause' => true])->assertStatus(422)->assertJsonPath('error.code', 'clock_period_closed');
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 2, 'pause' => true])->assertOk();
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 2, 'restart' => true])->assertJsonPath('data.clock.periods.1.paused_at', null);
 
         // Cambio: Beto (suplente) no puede salir; Ana sale al 25.
         $this->as($coach)->postJson("$url/substitutions", ['out_player_id' => $beto->id, 'in_player_id' => $ana->id, 'minute' => 10])->assertStatus(422)->assertJsonPath('error.code', 'not_on_field');

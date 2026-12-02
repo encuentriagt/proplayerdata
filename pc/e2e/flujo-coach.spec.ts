@@ -57,8 +57,10 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
 
   // Ficha del partido
   await page.getByRole('tab', { name: 'Ficha' }).click()
-  // Sin asistencia, autogol ni atajada; nuestro marcador no tiene + ni −: se suma con los goles
-  await expect(page.getByRole('button', { name: /Agregar Asistencia/ })).toHaveCount(0)
+  // «Asistencia de gol» sí; Minutos no (salen del cronómetro). Nuestro marcador no tiene + ni −: se suma con los goles
+  await expect(page.getByRole('button', { name: 'Agregar Asistencia de gol a Ana López' }).first()).toBeAttached()
+  await expect(page.getByRole('button', { name: /minutos a/ })).toHaveCount(0)
+  await expect(page.getByRole('spinbutton', { name: 'Minutos' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sumar a Nosotros' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Restar a Nosotros' })).toHaveCount(0)
   const nuestro = page.getByRole('status', { name: 'Marcador de Nosotros' })

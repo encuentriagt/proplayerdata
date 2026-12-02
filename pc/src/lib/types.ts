@@ -178,7 +178,7 @@ export interface PcEvent {
   is_draft?: boolean
   published_at?: string | null
   /** Reloj del partido (v1.26): hora de inicio de cada tiempo. */
-  clock?: { periods: { period: number; started_at: string }[] } | null
+  clock?: { periods: { period: number; started_at: string; /** v1.27: pausa (o fin) de ese tiempo. */ paused_at?: string | null }[] } | null
   /** Marcador en vivo (último «Notificar»); null antes del primero o con resultado final. */
   live?: LiveScore | null
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, BellRing, Check, ChevronDown, Clock, Flag, Minus, Pause, Pencil, Play, Plus, RotateCcw, Target, Trash2 } from 'lucide-react'
 import { useOrg } from '../../lib/org'
 import { usePcMutation, useRoster } from '../../lib/queries'
@@ -516,26 +517,34 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   )
 }
 
-/** Reloj del partido en la API (v1.26): hora de inicio de cada tiempo; se ve igual en cualquier dispositivo. */
+/** Reloj del partido en la API (v1.26–v1.27): inicio y pausa de cada tiempo; se ve igual en cualquier dispositivo. */
 function useMatchClock(event: EventDetail) {
   type Clock = NonNullable<EventDetail['clock']>
+  const { slug } = useOrg()
+  const qc = useQueryClient()
+  // Respuesta del último kickoff mientras llega el evento actualizado; después manda lo que diga la API.
   const [local, setLocal] = useState<Clock | null>(null)
-  const periods = (local ?? event.clock)?.periods ?? []
-  const starts = [...periods].sort((a, b) => a.period - b.period).map((p) => p.started_at)
-  const kickoff = usePcMutation<{ period: number; restart?: boolean }, { clock: Clock }>({
+  useEffect(() => setLocal(null), [event.clock])
+  const periods = [...((local ?? event.clock)?.periods ?? [])].sort((a, b) => a.period - b.period)
+  const starts = periods.map((p) => p.started_at)
+  const last = periods.at(-1)
+  const pausedAt = last?.paused_at ? new Date(last.paused_at).getTime() : null
+  const kickoff = usePcMutation<{ period: number; restart?: boolean; pause?: boolean }, { clock: Clock }>({
     method: 'POST', path: `events/${event.id}/kickoff`, idempotent: true, body: (v) => v,
     invalidate: [['event', event.id]],
     onSuccess: (r) => setLocal(r.clock),
   })
-  // Pausa: la API aún no la guarda (pedido al backend); vive en este navegador, por tiempo. «Reanudar» inicia el siguiente tiempo.
-  const pauseKey = `ppd.pc.pause.${event.id}.${starts.length}`
-  const [pausedAt, setPausedAt] = useState<number | null>(() => Number(localStorage.getItem(pauseKey)) || null)
-  useEffect(() => { setPausedAt(Number(localStorage.getItem(pauseKey)) || null) }, [pauseKey])
+  // Con el reloj en marcha se revisa cada 30 s por si otro dispositivo pausó o reanudó.
+  useEffect(() => {
+    if (!starts.length) return
+    const t = setInterval(() => void qc.invalidateQueries({ queryKey: [slug, 'event', event.id] }), 30_000)
+    return () => clearInterval(t)
+  }, [starts.length, qc, slug, event.id])
   return {
     starts, pausedAt, busy: kickoff.isPending, error: kickoff.error,
-    next: () => kickoff.mutate({ period: starts.length + 1 }, { onSuccess: () => localStorage.removeItem(pauseKey) }),
-    pause: () => { const t = Date.now(); localStorage.setItem(pauseKey, String(t)); setPausedAt(t) },
-    restart: () => kickoff.mutate({ period: Math.max(1, starts.length), restart: true }, { onSuccess: () => { localStorage.removeItem(pauseKey); setPausedAt(null) } }),
+    next: () => kickoff.mutate({ period: starts.length + 1 }),
+    pause: () => kickoff.mutate({ period: starts.length, pause: true }),
+    restart: () => kickoff.mutate({ period: Math.max(1, starts.length), restart: true }),
   }
 }
 

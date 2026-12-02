@@ -56,6 +56,9 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     const pc = path.replace(/^pc\/orgs\/colegio-demo\//, '')
 
     if (path === 'public/orgs/colegio-demo/branding') return ok(route, org)
+    // Solo pruebas: fija el reloj del partido (p. ej. «empezó hace 24 minutos»)
+    const tc = path.match(/^__test\/clock\/(\d+)$/)
+    if (tc) { events[Number(tc[1])].clock = body; return ok(route, { ok: true }) }
     // Solo pruebas: el padre responde la convocatoria en la App (confirmación y cómo llega / se va)
     const resp = path.match(/^__test\/respond\/(\d+)\/(\d+)$/)
     if (resp) {
@@ -260,8 +263,12 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         e.clock ??= { periods: [] }
         const prev = e.clock.periods.find((p: any) => p.period === body.period)
         const at = new Date().toISOString()
-        if (!prev) e.clock.periods.push({ period: body.period, started_at: at })
-        else if (body.restart) prev.started_at = at
+        if (body.pause) {
+          if (!prev) return fail('clock_not_started', 'Ese tiempo no ha empezado.')
+          if (e.clock.periods.some((p: any) => p.period > body.period)) return fail('clock_period_closed', 'Ya empezó un tiempo posterior.')
+          prev.paused_at ??= at
+        } else if (!prev) e.clock.periods.push({ period: body.period, started_at: at, paused_at: null })
+        else if (body.restart) { prev.started_at = at; prev.paused_at = null }
         return ok(route, { clock: e.clock })
       }
       if (e.is_draft || e.status === 'cancelled' || e.result_published_at) return fail('substitution_not_allowed', 'El partido no está en juego.')

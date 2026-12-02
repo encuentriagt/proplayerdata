@@ -108,8 +108,12 @@ test('Cronómetro: Iniciar, Pausa, Reanudar y Fin del partido; el minuto de los 
   await expect(reloj.getByText(/tiempo ·/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reiniciar reloj' })).toBeVisible()
 
-  // 24 min después: cronómetro 24:00 y el cambio trae el minuto 25
-  await page.clock.fastForward('24:00')
+  // 24 min después: cronómetro 24:00 y el cambio trae el minuto 25 (el inicio guardado en la API fue hace 24 min)
+  await page.evaluate(async (ev) => {
+    await fetch(`/api/__test/clock/${ev}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periods: [{ period: 1, started_at: new Date(Date.now() - 24 * 60_000).toISOString(), paused_at: null }] }) })
+  }, id)
+  await page.reload()
   await expect(crono).toHaveText('24:00')
   const cambios = page.getByRole('region', { name: /Cambios/ })
   await cambios.getByRole('button', { name: 'Agregar cambio' }).click()
@@ -119,7 +123,13 @@ test('Cronómetro: Iniciar, Pausa, Reanudar y Fin del partido; el minuto de los 
   await cambios.getByRole('button', { name: 'Quitar' }).click()
   await reloj.getByRole('button', { name: 'Pausa' }).click()
   await expect(reloj.getByText('En pausa')).toBeVisible()
+  const pausa = api.calls.filter((c) => c.path.endsWith('/kickoff')).at(-1)!
+  expect(pausa.body).toEqual({ period: 1, pause: true })
   await page.clock.fastForward('10:00')
+  await expect(crono).toHaveText('24:00')
+  // La pausa está en la API: al volver a entrar (u otro dispositivo) sigue en pausa
+  await page.reload()
+  await expect(reloj.getByText('En pausa')).toBeVisible()
   await expect(crono).toHaveText('24:00')
 
   // Reanudar: sigue desde el 2.º tiempo (40:00 en un partido de 2×40)

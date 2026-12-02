@@ -32,6 +32,19 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const clock = useMatchClock(event)
   // En vivo (v1.26): partido publicado, no cancelado y sin resultado final. Los cambios y el reloj se guardan en la API.
   const live = !event.is_draft && event.status !== 'cancelled' && !event.result_published_at
+  // Con el reloj en marcha, el minuto de los cambios y la duración salen del reloj (no se escriben).
+  const clockOn = live && clock.starts.length > 0 && !!sport.period_minutes
+  const liveMinute = () => clockMinute(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now())?.minute ?? null
+  const withMinuteAt = (s: SheetState, i: number, minute: number | null): SheetState => ({ ...s, subs: s.subs.map((y, j) => (j === i ? { ...y, minute } : y)) })
+  /** «Fin del partido» / «Publicar resultado»: con reloj, la duración es la del reloj (al menos la reglamentaria). */
+  const openFinish = () => {
+    if (clockOn) {
+      const played = Math.floor((clockSeconds(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now()) ?? 0) / 60)
+      update((s) => withMinutes({ ...s, duration: Math.max(matchLength(sport) ?? 0, played) || s.duration }))
+    }
+    save.reset()
+    setConfirmPublish(true)
+  }
   const [subNotice, setSubNotice] = useState<string | null>(null)
   const [subFail, setSubFail] = useState<{ i: number; msg: string } | null>(null)
   const [open, setOpen] = useState<number | null>(null)
@@ -86,7 +99,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
     method: 'POST', path: `events/${event.id}/substitutions`, idempotent: true,
     body: (v) => ({ out_player_id: v.out_id, in_player_id: v.in_id, minute: v.minute }),
     onSuccess: (r, v) => {
-      update((s) => saveSub(s, v.i, r.substitution.id))
+      update((s) => saveSub(withMinuteAt(s, v.i, v.minute), v.i, r.substitution.id))
       setSubNotice(`Cambio guardado. Se avisó a los padres de ${first(v.in_id)} (entró al ${v.minute}') y de ${first(v.out_id)} (salió${r.minutes_out !== null && r.minutes_out !== undefined ? ` · jugó ${r.minutes_out} minutos` : ''}).`)
     },
   })
@@ -106,14 +119,16 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const saveSubAt = (i: number) => {
     const x = state.subs[i]
     setSubNotice(null); setSubFail(null)
-    if (!live || x.out_id === null || x.in_id === null || x.minute === null) return update((s) => saveSub(s, i))
-    const vars = { i, out_id: x.out_id, in_id: x.in_id, minute: x.minute }
+    // Con reloj, el minuto es el del reloj en este momento (salvo un cambio reabierto que ya tenía minuto).
+    const minute = x.minute ?? (clockOn ? liveMinute() : null)
+    if (!live || x.out_id === null || x.in_id === null || minute === null) return update((s) => saveSub(withMinuteAt(s, i, minute), i))
+    const vars = { i, out_id: x.out_id, in_id: x.in_id, minute }
     // La API sabe quién está en la cancha por la ficha guardada: si hay titulares u otros datos sin guardar, se guardan antes.
     const before = touched.current ? save.mutateAsync(false).then(() => setResult(null)) : Promise.resolve()
     before.then(() => postSub.mutate(vars, {
       onError: (e) => {
         // Ya no se puede en vivo (p. ej. se publicó el resultado en otro dispositivo): queda solo en la ficha.
-        if (e instanceof ApiError && e.code === 'substitution_not_allowed') update((s) => saveSub(s, i))
+        if (e instanceof ApiError && e.code === 'substitution_not_allowed') update((s) => saveSub(withMinuteAt(s, i, minute), i))
         else setSubFail({ i, msg: subErrorText(e) })
       },
     })).catch((e) => setSubFail({ i, msg: subErrorText(e) }))
@@ -187,7 +202,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         <div className="space-y-1">
           <MatchClockCard starts={clock.starts} periods={sport.periods ?? 1} periodMinutes={sport.period_minutes} pausedAt={clock.pausedAt}
             onStart={clock.next} onPause={clock.pause} onResume={clock.next} busy={clock.busy} error={clock.error}
-            onFinish={() => { save.reset(); setConfirmPublish(true) }} finishDisabled={save.isPending || state.subs.some((x) => x.saved === false)} />
+            onFinish={openFinish} finishDisabled={save.isPending || state.subs.some((x) => x.saved === false)} />
           {clock.starts.length > 0 && (
             <div className="flex justify-end">
               <button className="btn-ghost min-h-9 text-sm" disabled={clock.busy} onClick={clock.restart}><RotateCcw className="size-4" aria-hidden /> Reiniciar reloj</button>
@@ -394,12 +409,15 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 id="subs-h" className="title text-xl">Cambios <span className="text-sm font-normal normal-case not-italic text-black/50">(opcional)</span></h2>
           <div className="flex items-end gap-2">
-            <label className="text-sm">
-              <span className="label">Duración del partido (min)</span>
-              <input className="input w-28" type="number" inputMode="numeric" min={1} max={600} value={state.duration ?? ''}
-                onChange={(e) => { const v = e.target.value === '' ? null : Math.min(600, Math.max(1, Number(e.target.value) || 1)); updateSubs((s) => ({ ...s, duration: v })) }} />
-            </label>
-            <button className="btn-ghost text-sm" onClick={() => updateSubs((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: clockMinute(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now())?.minute ?? null, saved: false }] }))}>
+            {/* Sin reloj (ficha llenada después o deporte sin tiempo) la duración se escribe; con reloj sale del reloj. */}
+            {!clockOn && (
+              <label className="text-sm">
+                <span className="label">Duración del partido (min)</span>
+                <input className="input w-28" type="number" inputMode="numeric" min={1} max={600} value={state.duration ?? ''}
+                  onChange={(e) => { const v = e.target.value === '' ? null : Math.min(600, Math.max(1, Number(e.target.value) || 1)); updateSubs((s) => ({ ...s, duration: v })) }} />
+              </label>
+            )}
+            <button className="btn-ghost text-sm" onClick={() => updateSubs((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: null, saved: false }] }))}>
               <Plus className="size-4" aria-hidden /> Agregar cambio
             </button>
           </div>
@@ -438,8 +456,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
               const out = wentOutBefore(state, state.subs.length)
               const canOut = players.filter((p) => field.has(p.id) || p.id === sub.out_id)
               const canIn = players.filter((p) => p.id === sub.in_id || (!field.has(p.id) && (sport.unlimited_substitutions || !out.has(p.id))))
-              const err = subError(state, i, !!sport.unlimited_substitutions)
-              const complete = sub.out_id !== null && sub.in_id !== null && sub.minute !== null
+              // Con reloj se valida con el minuto actual del reloj y sin tope de duración (puede haber reposición).
+              const fromClock = clockOn && sub.minute === null
+              const check = clockOn ? { ...(fromClock ? withMinuteAt(state, i, liveMinute()) : state), duration: null } : state
+              const err = subError(check, i, !!sport.unlimited_substitutions)
+              const complete = sub.out_id !== null && sub.in_id !== null && (sub.minute !== null || fromClock)
               return (
                 <li key={i} className="space-y-2 rounded-[12px] border border-dashed border-line p-3">
                   <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2 sm:grid-cols-[1fr_auto_1fr_5rem]">
@@ -447,7 +468,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                       empty={canOut.length ? '—' : 'Nadie en la cancha'} />
                     <ArrowRight className="mb-3.5 size-5 text-muted" aria-hidden />
                     <PlayerSelect label="Entra" players={canIn} value={sub.in_id} onChange={(v) => setSub({ in_id: v })} />
-                    <div className="col-span-3 sm:col-span-1"><NumberInput label="Minuto" value={sub.minute} max={600} onChange={(v) => setSub({ minute: v })} /></div>
+                    <div className="col-span-3 sm:col-span-1">
+                      {fromClock
+                        ? <div className="text-sm"><span className="label">Minuto</span><LiveMinute starts={clock.starts} periodMinutes={sport.period_minutes!} pausedAt={clock.pausedAt} /></div>
+                        : <NumberInput label="Minuto" value={sub.minute} max={600} onChange={(v) => setSub({ minute: v })} />}
+                    </div>
                   </div>
                   {complete && err && <p className="text-sm text-warn-ink">{err}</p>}
                   {rowError}
@@ -480,7 +505,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             <h2 id="finish-h" className="title text-xl">Fin del partido</h2>
             <p className="text-sm text-muted">Publica el resultado y los minutos. Se avisa a los padres.</p>
           </div>
-          <button className="btn-primary" disabled={save.isPending || state.subs.some((x) => x.saved === false)} onClick={() => { save.reset(); setConfirmPublish(true) }}>
+          <button className="btn-primary" disabled={save.isPending || state.subs.some((x) => x.saved === false)} onClick={openFinish}>
             <Flag className="size-5" aria-hidden /> Finalizar partido
           </button>
           {state.subs.some((x) => x.saved === false) && <p className="w-full text-sm text-warn-ink">Guarde o quite los cambios pendientes antes de finalizar.</p>}
@@ -496,7 +521,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
               {save.isPending && !confirmPublish ? 'Guardando…' : 'Guardar borrador'}
             </button>
           )}
-          <button className="btn-primary flex-1 sm:flex-none" disabled={save.isPending} onClick={() => setConfirmPublish(true)}>
+          <button className="btn-primary flex-1 sm:flex-none" disabled={save.isPending} onClick={() => (published ? setConfirmPublish(true) : openFinish())}>
             {published ? 'Guardar corrección' : 'Publicar resultado'}
           </button>
         </div>
@@ -546,6 +571,22 @@ function useMatchClock(event: EventDetail) {
     pause: () => kickoff.mutate({ period: starts.length, pause: true }),
     restart: () => kickoff.mutate({ period: Math.max(1, starts.length), restart: true }),
   }
+}
+
+/** Minuto del reloj (solo lectura) en un cambio nuevo: se toma al tocar «Guardar cambio». */
+function LiveMinute({ starts, periodMinutes, pausedAt }: { starts: string[]; periodMinutes: number; pausedAt: number | null }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (pausedAt) return
+    const t = setInterval(() => setNow(Date.now()), 5000)
+    return () => clearInterval(t)
+  }, [pausedAt])
+  const m = clockMinute(starts, periodMinutes, pausedAt ?? now)?.minute
+  return (
+    <p className="flex min-h-12 items-center gap-1.5 rounded-[10px] bg-paper px-3" aria-label={`Minuto ${m} (del reloj)`}>
+      <Clock className="size-4 text-muted" aria-hidden /><span className="num text-xl">{m}'</span><span className="text-xs text-muted">reloj</span>
+    </p>
+  )
 }
 
 /** Cronómetro del partido: Iniciar partido → Pausa (medio tiempo) → Reanudar → Fin del partido. */

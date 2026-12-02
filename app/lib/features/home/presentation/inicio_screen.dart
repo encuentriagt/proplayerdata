@@ -21,6 +21,7 @@ import '../../children/data/children_models.dart';
 import '../../children/presentation/child_avatar.dart';
 import '../../invitations/application/invitations_providers.dart';
 import '../../notifications/application/notifications_providers.dart';
+import 'pending_callups_section.dart';
 
 /// Inicio: «hoy y lo que viene». El próximo partido o entreno de los hijos,
 /// sus atletas y la agenda cercana.
@@ -105,6 +106,9 @@ class InicioScreen extends ConsumerWidget {
                   child: Center(child: CircularProgressIndicator()),
                 ),
               },
+              // Convocatorias por responder (debajo del partido, arriba de
+              // los atletas); desaparecen al enviar la respuesta.
+              const PendingCallupsSection(),
               if (children.isNotEmpty) _Athletes(children: children),
               if (next.isNotEmpty) ...[
                 const Padding(

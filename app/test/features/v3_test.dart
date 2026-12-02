@@ -315,6 +315,11 @@ void main() {
     expect(find.text('VS'), findsOneWidget);
     expect(find.text('TIGRES'), findsOneWidget);
     expect(find.text('0'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('MIS ATLETAS'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('MIS ATLETAS'), findsOneWidget);
   });
 

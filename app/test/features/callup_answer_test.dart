@@ -88,6 +88,13 @@ FakeApi _api({
             ? {'data': null}
             : apiError('event_closed', 'El partido ya está cerrado.'),
       );
+    case ('GET', 'app/events'):
+      return FakeResponse(200, {
+        'data': [
+          _match(status: status, response: response, to: to, from: from),
+        ],
+        'meta': {},
+      });
     case ('GET', 'me/notifications'):
       return const FakeResponse(200, {
         'data': [],
@@ -99,7 +106,11 @@ FakeApi _api({
 });
 
 /// Abre la App directo en el detalle del partido (como al tocar el aviso).
-Future<void> _openMatch(WidgetTester tester, FakeApi api) async {
+Future<void> _openMatch(
+  WidgetTester tester,
+  FakeApi api, {
+  bool home = false,
+}) async {
   FlutterSecureStorage.setMockInitialValues({
     'ppd.token': 'tok',
     'ppd.profile': jsonEncode(profileJson()),
@@ -109,14 +120,16 @@ Future<void> _openMatch(WidgetTester tester, FakeApi api) async {
       overrides: [
         api.providerOverride,
         FakePushService(
-          launch: const PushMessage(
-            data: {
-              'kind': 'callup',
-              'notification_id': '5',
-              'event_id': '100',
-              'player_id': '21',
-            },
-          ),
+          launch: home
+              ? null
+              : const PushMessage(
+                  data: {
+                    'kind': 'callup',
+                    'notification_id': '5',
+                    'event_id': '100',
+                    'player_id': '21',
+                  },
+                ),
         ).providerOverride,
         FakeGoogleAuth(isAvailable: false).providerOverride,
         FakePhotoStore().providerOverride,
@@ -218,6 +231,29 @@ void main() {
     await _tap(tester, button(enviar));
     expect(find.text('El partido ya está cerrado.'), findsOneWidget);
     expect(button(enviar), findsOneWidget);
+  });
+
+  testWidgets('inicio: la convocatoria se responde ahí y desaparece', (
+    tester,
+  ) async {
+    final api = _api();
+    await _openMatch(tester, api, home: true);
+    final title = find.text('CONVOCATORIAS');
+    await tester.scrollUntilVisible(
+      title,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('1 por responder'), findsOneWidget);
+    expect(find.text('¿Ana asiste al partido?'), findsOneWidget);
+
+    await _tap(tester, find.bySemanticsLabel('No asiste'));
+    await _tap(tester, button(enviar));
+    expect(_answers(api), [
+      {'response': 'declined'},
+    ]);
+    expect(title, findsNothing);
+    expect(find.text('¿Ana asiste al partido?'), findsNothing);
   });
 
   testWidgets('no convocado: no pregunta si asiste', (tester) async {

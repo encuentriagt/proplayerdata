@@ -226,7 +226,13 @@ export function saveSub(s: SheetState, index: number, id?: number): SheetState {
 }
 
 /** Estadísticas que la PC no muestra en la ficha (lo pidió el colegio). Si ya existían, se conservan al guardar. */
-export const HIDDEN_STAT_CODES = new Set(['assist', 'own_goal', 'save'])
+// Asistencia de gol (`assist`) volvió a mostrarse (pedido del dueño 2026-12-02); autogol y atajada siguen ocultas.
+export const HIDDEN_STAT_CODES = new Set(['own_goal', 'save'])
+
+/** Nombre en pantalla: «Asistencia de gol» para no confundirla con la asistencia al partido. */
+export function statLabel(t: Pick<StatType, 'code' | 'name'>): string {
+  return t.code === 'assist' ? 'Asistencia de gol' : t.name
+}
 
 export function visibleStatTypes(types: StatType[]): StatType[] {
   return types.filter((t) => !HIDDEN_STAT_CODES.has(t.code))

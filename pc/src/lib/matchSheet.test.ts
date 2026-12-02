@@ -1,4 +1,4 @@
-import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, saveSub, subError, type SheetState } from './matchSheet'
+import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, saveSub, subError, statLabel, type SheetState } from './matchSheet'
 import type { EventDetail, RosterEntry, StatType } from './types'
 
 const roster: RosterEntry[] = [
@@ -119,10 +119,11 @@ describe('ficha del partido', () => {
     expect(toPayload({ ...s, score_us: 2 }, true).shootout).toBeNull()
   })
 
-  it('la ficha no muestra asistencia, autogol ni atajada', () => {
+  it('la ficha muestra la asistencia de gol, pero no autogol ni atajada', () => {
     const codes = visibleStatTypes([...statTypes, { id: 9, code: 'save', name: 'Atajada', scores: 0 }]).map((t) => t.code)
     expect(codes).toContain('goal')
-    expect(codes).not.toContain('assist')
+    expect(codes).toContain('assist')
+    expect(statLabel({ code: 'assist', name: 'Asistencia' })).toBe('Asistencia de gol')
     expect(codes).not.toContain('own_goal')
     expect(codes).not.toContain('save')
   })

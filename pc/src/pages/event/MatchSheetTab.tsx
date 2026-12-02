@@ -5,7 +5,7 @@ import { useOrg } from '../../lib/org'
 import { usePcMutation, useRoster } from '../../lib/queries'
 import { ApiError } from '../../lib/api'
 import {
-  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, clockSeconds, mmss, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, rivalScore, saveDraft, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
+  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, clockSeconds, mmss, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, statLabel, rivalScore, saveDraft, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
   type LineupRow, type SheetState,
 } from '../../lib/matchSheet'
 import { fmt } from '../../lib/dates'
@@ -144,7 +144,9 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const players = roster.filter((r) => r.active || state.lineup[r.id]?.played)
   // Todas cuentan para el marcador; en pantalla solo las visibles (sin asistencia, autogol ni atajada).
   const allStatTypes = sport.stat_types
+  // «Asistencia de gol» va primero (donde estaba Minutos); los minutos salen del cronómetro y de los cambios.
   const statTypes = visibleStatTypes(allStatTypes).filter((t) => t.code !== CONCEDED)
+    .sort((a, b) => Number(b.code === 'assist') - Number(a.code === 'assist'))
   // "Gol en contra" solo existe si el catálogo lo trae, y solo se muestra en el portero.
   const conceded = allStatTypes.find((t) => t.code === CONCEDED)
   const isGk = (id: number) => isGoalkeeper(row(id).sport_position_id, sport.positions)
@@ -168,8 +170,6 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       const next = { ...s, lineup: { ...s.lineup, [id]: { ...row(id), ...patch } } }
       return 'is_starter' in patch || 'played' in patch ? withMinutes(next) : next
     })
-  const setMinutes = (id: number, v: number | null, played = true) =>
-    setRow(id, { minutes_played: v, minutes_manual: v !== null, ...(played ? { played: true } : {}) })
   const updateSubs = (fn: (s: SheetState) => SheetState) => update((s) => withMinutes(fn(s)))
   const times = playTimes(state)
   const starters = players.filter((p) => state.lineup[p.id]?.played && state.lineup[p.id]?.is_starter)
@@ -248,7 +248,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             const summary = [
               r.played ? (r.is_starter ? 'Titular' : 'Suplente') : 'No jugó',
               r.minutes_played !== null ? `${r.minutes_played}'` : null,
-              ...statsFor(p.id).filter((t) => statCount(state, p.id, t.code)).map((t) => `${statCount(state, p.id, t.code)} ${t.name.toLowerCase()}`),
+              ...statsFor(p.id).filter((t) => statCount(state, p.id, t.code)).map((t) => `${statCount(state, p.id, t.code)} ${statLabel(t).toLowerCase()}`),
             ].filter(Boolean).join(' · ')
             return (
               <li key={p.id} className={`card overflow-hidden ${r.played ? '' : 'opacity-70'}`}>
@@ -275,7 +275,6 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                       </select>
                     </label>
                     <NumberInput label="Dorsal" value={r.jersey_number} max={999} onChange={(v) => setRow(p.id, { jersey_number: v })} />
-                    <NumberInput label="Minutos" value={r.minutes_played} max={600} onChange={(v) => setMinutes(p.id, v)} />
                   </div>
                 )}
 
@@ -283,7 +282,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                 {statsFor(p.id).length > 0 && (
                   <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-line px-3 py-2.5">
                     {statsFor(p.id).map((t) => (
-                      <StatStepper key={t.code} label={t.name} player={p.full_name} value={statCount(state, p.id, t.code)}
+                      <StatStepper key={t.code} label={statLabel(t)} player={p.full_name} value={statCount(state, p.id, t.code)}
                         onMinus={() => minus(p.id, t.code)} onPlus={() => plus(p.id, t.code)} />
                     ))}
                   </div>
@@ -301,8 +300,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                 <th className="caps px-3 py-3 font-semibold">Jugó</th>
                 <th className="caps px-1 py-3 font-semibold">#</th>
                 <th className="caps px-3 py-3 font-semibold">Jugador · {playing.length} jugaron</th>
-                <th className="caps px-3 py-3 text-center font-semibold">Minutos</th>
-                {statTypes.map((t) => <th key={t.code} className="caps px-2 py-3 text-center font-semibold">{t.name}</th>)}
+                {statTypes.map((t) => <th key={t.code} className="caps px-2 py-3 text-center font-semibold">{statLabel(t)}</th>)}
                 {conceded && <th className="caps px-2 py-3 text-center font-semibold">{conceded.name} <span className="normal-case tracking-normal">(portero)</span></th>}
               </tr>
             </thead>
@@ -324,18 +322,9 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                         {sport.positions.map((pos) => <option key={pos.id} value={pos.id}>{pos.name}</option>)}
                       </select>
                     </td>
-                    <td className="px-3 py-2">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <RoundButton kind="minus" label={`Restar minutos a ${p.full_name}`} disabled={!r.minutes_played}
-                          onClick={() => setMinutes(p.id, Math.max(0, (r.minutes_played ?? 0) - 5), false)} />
-                        <span className="num w-8 text-center text-xl">{r.minutes_played ?? 0}</span>
-                        <RoundButton kind="plus" label={`Sumar minutos a ${p.full_name}`}
-                          onClick={() => setMinutes(p.id, Math.min(600, (r.minutes_played ?? 0) + 5))} />
-                      </div>
-                    </td>
                     {statTypes.map((t) => (
                       <td key={t.code} className="px-2 py-2">
-                        <StatStepper label={t.name} player={p.full_name} value={statCount(state, p.id, t.code)} hideLabel
+                        <StatStepper label={statLabel(t)} player={p.full_name} value={statCount(state, p.id, t.code)} hideLabel
                           onMinus={() => minus(p.id, t.code)} onPlus={() => plus(p.id, t.code)} />
                       </td>
                     ))}

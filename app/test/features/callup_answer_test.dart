@@ -15,7 +15,12 @@ import '../support/fake_photos.dart';
 import '../support/fake_push.dart';
 
 /// Partido en dos días (siempre a futuro).
-Map<String, dynamic> _match({String status = 'called'}) => {
+Map<String, dynamic> _match({
+  String status = 'called',
+  String? response,
+  String? to,
+  String? from,
+}) => {
   'id': 100,
   'team_id': 3,
   'type': 'match',
@@ -29,7 +34,12 @@ Map<String, dynamic> _match({String status = 'called'}) => {
   'team': {'id': 3, 'name': 'Los Pinos'},
   'sport': {'id': 1, 'code': 'soccer', 'name': 'Soccer'},
   'organization': {'id': 1, 'name': 'Los Pinos'},
-  'callup': {'status': status, 'response': null},
+  'callup': {
+    'status': status,
+    'response': response,
+    'transport_to': to,
+    'transport_from': from,
+  },
   'children': [
     {
       'child_id': 21,
@@ -39,47 +49,54 @@ Map<String, dynamic> _match({String status = 'called'}) => {
   ],
 };
 
-FakeApi _api({String status = 'called', int answerStatus = 200}) =>
-    FakeApi((r) {
-      switch ((r.method, r.path)) {
-        case ('GET', 'auth/me'):
-          return FakeResponse(200, {'data': profileJson()});
-        case ('GET', 'app/children'):
-          return const FakeResponse(200, {
-            'data': [
+FakeApi _api({
+  String status = 'called',
+  int answerStatus = 200,
+  String? response,
+  String? to,
+  String? from,
+}) => FakeApi((r) {
+  switch ((r.method, r.path)) {
+    case ('GET', 'auth/me'):
+      return FakeResponse(200, {'data': profileJson()});
+    case ('GET', 'app/children'):
+      return const FakeResponse(200, {
+        'data': [
+          {
+            'id': 21,
+            'first_name': 'Ana',
+            'last_name': 'López',
+            'organization': {'id': 1, 'name': 'Los Pinos'},
+            'teams': [
               {
-                'id': 21,
-                'first_name': 'Ana',
-                'last_name': 'López',
-                'organization': {'id': 1, 'name': 'Los Pinos'},
-                'teams': [
-                  {
-                    'id': 3,
-                    'name': 'Sub-12',
-                    'sport': {'id': 1, 'code': 'soccer', 'name': 'Soccer'},
-                  },
-                ],
+                'id': 3,
+                'name': 'Sub-12',
+                'sport': {'id': 1, 'code': 'soccer', 'name': 'Soccer'},
               },
             ],
-          });
-        case ('GET', 'app/children/21/events/100'):
-          return FakeResponse(200, {'data': _match(status: status)});
-        case ('POST', 'app/children/21/events/100/callup-response'):
-          return FakeResponse(
-            answerStatus,
-            answerStatus == 200
-                ? {'data': null}
-                : apiError('event_closed', 'El partido ya está cerrado.'),
-          );
-        case ('GET', 'me/notifications'):
-          return const FakeResponse(200, {
-            'data': [],
-            'meta': {'unread': 0},
-          });
-        default:
-          return const FakeResponse(200, {'data': []});
-      }
-    });
+          },
+        ],
+      });
+    case ('GET', 'app/children/21/events/100'):
+      return FakeResponse(200, {
+        'data': _match(status: status, response: response, to: to, from: from),
+      });
+    case ('POST', 'app/children/21/events/100/callup-response'):
+      return FakeResponse(
+        answerStatus,
+        answerStatus == 200
+            ? {'data': null}
+            : apiError('event_closed', 'El partido ya está cerrado.'),
+      );
+    case ('GET', 'me/notifications'):
+      return const FakeResponse(200, {
+        'data': [],
+        'meta': {'unread': 0},
+      });
+    default:
+      return const FakeResponse(200, {'data': []});
+  }
+});
 
 /// Abre la App directo en el detalle del partido (como al tocar el aviso).
 Future<void> _openMatch(WidgetTester tester, FakeApi api) async {
@@ -173,6 +190,25 @@ void main() {
       find.text('Rectificación enviada al coach y al colegio'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('«Asiste» sin transporte no cuenta como enviada', (tester) async {
+    await _openMatch(tester, _api(response: 'confirmed'));
+    expect(find.text('Respuesta enviada al coach y al colegio'), findsNothing);
+    expect(button(enviar), findsOneWidget);
+    expect(button(rectificar), findsNothing);
+  });
+
+  testWidgets('respuesta completa ya enviada: franja verde', (tester) async {
+    await _openMatch(
+      tester,
+      _api(response: 'confirmed', to: 'bus', from: 'car'),
+    );
+    expect(
+      find.text('Respuesta enviada al coach y al colegio'),
+      findsOneWidget,
+    );
+    expect(button(enviar), findsNothing);
   });
 
   testWidgets('si el partido ya cerró, no queda como enviada', (tester) async {

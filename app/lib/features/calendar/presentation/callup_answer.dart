@@ -86,6 +86,10 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
     fromOther: widget.callup.transportFromOther,
   ));
 
+  /// Ya envió una respuesta completa (no asiste, o asiste con ida y
+  /// regreso). Un «Asiste» suelto, sin transporte, todavía no cuenta.
+  bool get _sentComplete => _complete(_sent);
+
   /// Lo que el padre está eligiendo (todavía sin enviar).
   late _Answer _draft = _sent;
   bool _sending = false;
@@ -108,7 +112,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
 
   Future<void> _send() async {
     final answer = _clean(_draft);
-    final correction = _sent.response != null;
+    final correction = _sentComplete;
     setState(() => _sending = true);
     try {
       await ref
@@ -161,7 +165,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
     final going = draft.response == 'confirmed';
     final complete = _complete(draft);
     final changed = draft != _sent;
-    final alreadySent = _sent.response != null && !changed;
+    final alreadySent = _sentComplete && !changed;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -250,9 +254,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
                   : const Icon(Icons.send),
               // Ya había respondido: el cambio se informa como rectificación.
               label: Text(
-                _sent.response != null
-                    ? 'Enviar rectificación'
-                    : 'Enviar respuesta',
+                _sentComplete ? 'Enviar rectificación' : 'Enviar respuesta',
               ),
             ),
             const SizedBox(height: 6),
@@ -261,7 +263,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
                   ? going
                         ? 'Elija cómo va y cómo regresa para poder enviar.'
                         : 'Elija si asiste o no para poder enviar.'
-                  : _sent.response != null
+                  : _sentComplete
                   ? 'Cambió su respuesta: envíe la rectificación.'
                   : 'Su respuesta todavía no se ha enviado.',
               textAlign: TextAlign.center,

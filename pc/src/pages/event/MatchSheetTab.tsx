@@ -144,9 +144,10 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const players = roster.filter((r) => r.active || state.lineup[r.id]?.played)
   // Todas cuentan para el marcador; en pantalla solo las visibles (sin asistencia, autogol ni atajada).
   const allStatTypes = sport.stat_types
-  // «Asistencia de gol» va primero (donde estaba Minutos); los minutos salen del cronómetro y de los cambios.
+  // Orden: Gol, Asistencia de gol y luego las demás (pedido del dueño). Los minutos salen del cronómetro y de los cambios.
+  const STAT_ORDER: Record<string, number> = { goal: 0, assist: 1 }
   const statTypes = visibleStatTypes(allStatTypes).filter((t) => t.code !== CONCEDED)
-    .sort((a, b) => Number(b.code === 'assist') - Number(a.code === 'assist'))
+    .sort((a, b) => (STAT_ORDER[a.code] ?? 2) - (STAT_ORDER[b.code] ?? 2))
   // "Gol en contra" solo existe si el catálogo lo trae, y solo se muestra en el portero.
   const conceded = allStatTypes.find((t) => t.code === CONCEDED)
   const isGk = (id: number) => isGoalkeeper(row(id).sport_position_id, sport.positions)
@@ -398,14 +399,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 id="subs-h" className="title text-xl">Cambios <span className="text-sm font-normal normal-case not-italic text-black/50">(opcional)</span></h2>
           <div className="flex items-end gap-2">
-            {/* Sin reloj (ficha llenada después o deporte sin tiempo) la duración se escribe; con reloj sale del reloj. */}
-            {!clockOn && (
-              <label className="text-sm">
-                <span className="label">Duración del partido (min)</span>
-                <input className="input w-28" type="number" inputMode="numeric" min={1} max={600} value={state.duration ?? ''}
-                  onChange={(e) => { const v = e.target.value === '' ? null : Math.min(600, Math.max(1, Number(e.target.value) || 1)); updateSubs((s) => ({ ...s, duration: v })) }} />
-              </label>
-            )}
+            {/* Sin campo de duración: sale del reloj al finalizar o, sin reloj, es la reglamentaria del deporte. */}
             <button className="btn-ghost text-sm" onClick={() => updateSubs((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: null, saved: false }] }))}>
               <Plus className="size-4" aria-hidden /> Agregar cambio
             </button>

@@ -25,7 +25,8 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(page.getByRole('group', { name: /Titular o suplente/ })).toHaveCount(0)
 
   const cambios = page.getByRole('region', { name: /Cambios/ })
-  await expect(cambios.getByLabel('Duración del partido (min)')).toHaveValue('80')
+  // Sin campo de duración: sin reloj se usa la reglamentaria (2×40 = 80)
+  await expect(cambios.getByLabel('Duración del partido (min)')).toHaveCount(0)
   await cambios.getByRole('button', { name: 'Agregar cambio' }).click()
 
   // Sale primero (solo titulares en la cancha) y Entra después (el resto)
@@ -69,10 +70,6 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(minutos.getByText("Titular, salió al 10'")).toBeVisible()
   await expect(minutos.getByText("Entró al 10' · en la cancha")).toBeVisible()
 
-  // Con tiempo extra, cambia la duración y los minutos de quien terminó en la cancha
-  await cambios.getByLabel('Duración del partido (min)').fill('90')
-  await expect(minutos.getByLabel('Luis Pérez: 80 minutos')).toBeVisible()
-
   await page.getByRole('button', { name: 'Publicar resultado' }).click()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
@@ -80,7 +77,7 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!
   expect(sheet.body.lineup).toEqual(expect.arrayContaining([
     expect.objectContaining({ player_id: 15, is_starter: true, minutes_played: 10 }),
-    expect.objectContaining({ player_id: 18, is_starter: false, minutes_played: 80 }),
+    expect.objectContaining({ player_id: 18, is_starter: false, minutes_played: 70 }),
   ]))
   expect(sheet.body.actions).toEqual(expect.arrayContaining([{ type: 'sub_in', player_id: 18, related_player_id: 15, minute: 10 }]))
   expect(JSON.stringify(sheet.body)).not.toContain('minutes_manual')

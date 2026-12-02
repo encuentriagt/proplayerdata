@@ -14,14 +14,14 @@ test('Asistencia: íconos de la confirmación del padre y de cómo llega y se va
       body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: true,
         callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
     const ev = (await r.json()).data.id
-    // Ana: el padre confirmó; llega con su familia y se va en el bus. Luis: sin confirmar.
+    // Ana: el padre confirmó; llega en bus y regresa con la abuela («Otro»). Luis: sin confirmar.
     await fetch(`/api/__test/respond/${ev}/15`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ guardian_response: 'confirmed', arrival_mode: 'family', departure_mode: 'bus' }) })
+      body: JSON.stringify({ guardian_response: 'confirmed', transport_to: 'bus', transport_to_other: null, transport_from: 'other', transport_from_other: 'Con la abuela' }) })
     return ev
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=asistencia`)
 
-  await expect(page.getByRole('img', { name: 'El padre confirmó que asiste. Llega con su familia. Se va en el bus del colegio' })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'El padre confirmó que asiste. Llega en bus. Regresa: Con la abuela' })).toBeVisible()
   await expect(page.getByRole('img', { name: 'El padre no ha confirmado' })).toBeVisible()
   await expect(page.getByText('Lo responde el padre en la App; es solo informativo.')).toBeVisible()
 

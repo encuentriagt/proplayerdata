@@ -203,8 +203,8 @@ export interface PlayerReport {
 
 /** Convocado o No convocado (v1.24). `reserve` ya no existe: se migró a `called`. */
 export type CallupStatus = 'called' | 'not_called'
-/** family: lo lleva/recoge su familia · bus: bus del colegio · carpool: con otra familia · own: por su cuenta. */
-export type TransportMode = 'family' | 'bus' | 'carpool' | 'own'
+/** Cómo va o regresa (v1.25). Con `other`, el texto del padre viene en `transport_to_other` / `transport_from_other`. */
+export type TransportMode = 'bus' | 'car' | 'other'
 export type GuardianResponse = 'pending' | 'confirmed' | 'declined'
 /** Asiste, No asiste (con aviso), Lesión, No justificado y Llegó tarde. */
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused' | 'injured'
@@ -235,9 +235,11 @@ export interface Shootout { score_us: number; score_them: number; kicks: Shootou
 export interface EventDetail extends PcEvent {
   sport: Sport & { positions: Position[]; stat_types: StatType[] }
   callups: { player_id: number; player_name: string | null; status: CallupStatus; guardian_response: GuardianResponse; responded_at: string | null
-    /** Cómo llega y cómo se va (lo responde el padre en la App; pedido al backend). */
-    arrival_mode?: TransportMode | null
-    departure_mode?: TransportMode | null }[]
+    /** Cómo va y cómo regresa (lo responde el padre en la App, v1.25). null si respondió «No asiste». */
+    transport_to?: TransportMode | null
+    transport_to_other?: string | null
+    transport_from?: TransportMode | null
+    transport_from_other?: string | null }[]
   /** injury_acked_at: cuándo un padre tocó «Enterado» en el aviso urgente de lesión (API v1.20). */
   attendance: { player_id: number; player_name: string | null; status: AttendanceStatus; note: string | null; injury_acked_at?: string | null
     /** Titular (true) o suplente (false) en un partido; null sin marcar (v1.23). */

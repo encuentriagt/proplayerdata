@@ -4,8 +4,9 @@ import { fmt } from '../../lib/dates'
 import { useOrg } from '../../lib/org'
 import { ATTENDANCE, ATTENDANCE_ORDER } from '../../lib/labels'
 import { usePcMutation, useRoster } from '../../lib/queries'
+import { ApiError } from '../../lib/api'
 import type { AttendanceStatus, EventDetail } from '../../lib/types'
-import { BellRing, Check, CheckCheck, Megaphone, X } from 'lucide-react'
+import { BellRing, Check, CheckCheck, X } from 'lucide-react'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ArrivalLegend, PlayerArrival } from '../../components/PlayerArrival'
@@ -21,7 +22,7 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
   const [starter, setStarter] = useState<Partial<Record<number, boolean>>>(initialStarter)
   useEffect(() => setStarter(initialStarter), [initialStarter])
   const canStart = (s?: AttendanceStatus) => isMatch && (s === 'present' || s === 'late')
-  const [ok, setOk] = useState(false)
+  const [ok, setOk] = useState<false | 'first' | 'correction'>(false)
   // Lesiones avisadas en el último guardado (el aviso urgente sale siempre, aun en borradores y entrenos)
   const [injuryNotified, setInjuryNotified] = useState<string[]>([])
   const [confirm, setConfirm] = useState(false)
@@ -41,8 +42,22 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
       ],
     }),
     invalidate: [['event', event.id]],
-    onSuccess: () => { setInjuryNotified(newInjured.map((p) => p.first_name)); setOk(true); setConfirm(false) },
+    onSuccess: () => {
+      setInjuryNotified(newInjured.map((p) => p.first_name)); setOk(rectifies ? 'correction' : 'first'); setRectified(changedNames); setConfirm(false)
+      // Titular / Suplente sale con el mismo «Guardar y publicar» (ya no hay botón aparte). Solo avisa a quien cambió.
+      if (lineupAllowed && players.some((p) => canStart(sel[p.id]) && starter[p.id] !== undefined)) notifyLineup.mutate()
+    },
   })
+  // Ya se avisó antes (partido publicado con asistencia guardada): cambiar algo es una rectificación.
+  const rectifies = !event.is_draft && event.attendance.length > 0
+  const [rectified, setRectified] = useState<string[]>([])
+  const lineupAllowed = isMatch && !event.is_draft && event.status !== 'cancelled' && !event.result_published_at
+  const notifyLineup = usePcMutation<void, { notified: number }>({
+    method: 'POST', path: `events/${event.id}/lineup-notify`, idempotent: true, body: () => ({}),
+    invalidate: [['event', event.id]],
+  })
+  // «No se puede avisar» (p. ej. el partido ya terminó) no es un error para el coach.
+  const lineupError = notifyLineup.error instanceof ApiError && notifyLineup.error.code === 'lineup_not_allowed' ? null : notifyLineup.error
 
   // Mientras haya lesiones sin «Enterado», se revisa cada 20 s (solo si no hay cambios sin guardar).
   const { slug } = useOrg()
@@ -81,6 +96,9 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
   }
   const allPresent = () => { setOk(false); setSel(Object.fromEntries(players.map((p) => [p.id, 'present']))) }
   const dirty = players.some((p) => sel[p.id] !== initial[p.id] || starterChanged(p.id))
+  // Jugadores con cambios (estado o Titular/Suplente): solo a sus padres les llega el aviso.
+  const changedPlayers = players.filter((p) => sel[p.id] !== initial[p.id] || starterChanged(p.id))
+  const changedNames = changedPlayers.map((p) => p.first_name)
   const toggleStarter = (id: number, v: boolean) => { setOk(false); setStarter((m) => ({ ...m, [id]: m[id] === v ? undefined : v })) }
   const starters = players.filter((p) => canStart(sel[p.id]) && starter[p.id] === true).length
   const bench = players.filter((p) => canStart(sel[p.id]) && starter[p.id] === false).length
@@ -94,7 +112,9 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
         <Alert tone="success">
           {event.is_draft
             ? 'Asistencia guardada. Los padres la verán en la App cuando publique el partido.'
-            : 'Asistencia guardada y publicada. Los padres ya la ven en la App.'}
+            : ok === 'correction'
+              ? `Rectificación enviada solo a los padres de ${listNames(rectified)}.`
+              : `Asistencia guardada y publicada. Se avisó a los padres${isMatch && (starters || bench) ? ' su asistencia y si va de titular o suplente' : ''}.`}
           {injuryNotified.length > 0 && ` Se envió el aviso urgente de lesión a los padres de ${listNames(injuryNotified)}.`}
         </Alert>
       )}
@@ -119,10 +139,10 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
             <div className="min-w-0 flex-1">
               <p className="flex min-w-0 items-center gap-2">
                 <span className="truncate font-semibold">{p.full_name}</span>
-                {(() => { const c = callupOf.get(p.id); return c && <PlayerArrival response={c.guardian_response} arrival={c.arrival_mode} departure={c.departure_mode} /> })()}
+                {(() => { const c = callupOf.get(p.id); return c && <PlayerArrival response={c.guardian_response} to={{ mode: c.transport_to, other: c.transport_to_other }} from={{ mode: c.transport_from, other: c.transport_from_other }} /> })()}
               </p>
               <p className="truncate text-xs text-muted">{p.position?.name ?? 'Sin posición'}</p>
-              {canStart(sel[p.id]) && <LineupState a={event.attendance.find((a) => a.player_id === p.id)} changed={starterChanged(p.id)} />}
+              {canStart(sel[p.id]) && <LineupState changed={starterChanged(p.id)} />}
               {initial[p.id] === 'injured' && sel[p.id] === 'injured' && <InjuryAck at={event.attendance.find((a) => a.player_id === p.id)?.injury_acked_at ?? null} />}
             </div>
             <div className="grid w-full grid-cols-5 gap-1 sm:flex sm:w-auto" role="group" aria-label={`Asistencia de ${p.full_name}`}>
@@ -161,21 +181,24 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
           </li>
         ))}
       </ul>
-      <ArrivalLegend transport={event.callups.some((c) => c.arrival_mode || c.departure_mode)} />
+      <ArrivalLegend transport={event.callups.some((c) => c.transport_to || c.transport_from)} />
       <p className="text-xs text-muted">A = asiste · NA = no asiste (con aviso) · L = lesión · NJ = no justificado · LT = llegó tarde</p>
 
-      {isMatch && <LineupNotify event={event} dirty={dirty} />}
+      <ErrorAlert error={lineupError} />
 
       <div className="sticky bottom-0 -mx-4 bg-paper/95 px-4 py-3 backdrop-blur">
         <button className="btn-primary min-h-12 w-full sm:w-auto" disabled={!dirty || save.isPending || !hasChanges} onClick={() => (event.is_draft && !newInjured.length ? save.mutate() : (save.reset(), setConfirm(true)))}>
-          {save.isPending ? 'Publicando…' : 'Guardar y publicar asistencia'}
+          {save.isPending ? 'Enviando…' : rectifies && dirty ? 'Enviar rectificación' : 'Guardar y publicar asistencia'}
         </button>
         {missing > 0 && <p className="mt-1 text-xs text-black/60">Faltan {missing} por marcar (se guardan solo los marcados).</p>}
       </div>
 
-      <ConfirmDialog open={confirm} title="¿Enviar la asistencia?" confirmLabel="Enviar" busy={save.isPending}
+      <ConfirmDialog open={confirm} title={rectifies ? '¿Enviar la rectificación?' : '¿Enviar la asistencia?'} confirmLabel="Enviar" busy={save.isPending}
         onConfirm={() => save.mutate()} onCancel={() => setConfirm(false)}>
-        {!event.is_draft && <>Se enviará un aviso a la App de los padres o encargados de cada jugador marcado ({Object.values(sel).filter(Boolean).length} jugador{Object.values(sel).filter(Boolean).length === 1 ? '' : 'es'}) con su asistencia.</>}
+        {rectifies && (
+          <>Solo se avisará a los padres de quien cambió: <strong>{changedPlayers.map((p) => `${p.first_name} (${[sel[p.id] ? ATTENDANCE[sel[p.id]!].label : 'sin marca', canStart(sel[p.id]) && starter[p.id] !== undefined ? (starter[p.id] ? 'Titular' : 'Suplente') : null].filter(Boolean).join(' · ')})`).join(', ')}</strong>.</>
+        )}
+        {!event.is_draft && !rectifies && <>Se enviará un aviso a la App de los padres o encargados de cada jugador marcado ({Object.values(sel).filter(Boolean).length} jugador{Object.values(sel).filter(Boolean).length === 1 ? '' : 'es'}) con su asistencia{isMatch && (starters || bench) ? ' y si va de titular o suplente' : ''}.</>}
         {newInjured.length > 0 && (
           <div className="mt-3 flex gap-2 rounded-[10px] bg-warn-bg p-3 text-warn-ink">
             <BellRing className="mt-0.5 size-5 shrink-0" aria-hidden />
@@ -206,53 +229,8 @@ function InjuryAck({ at }: { at: string | null }) {
   )
 }
 
-/** Bajo el nombre: si su titular/suplente ya se avisó a los padres. */
-function LineupState({ a, changed }: { a?: EventDetail['attendance'][number]; changed: boolean }) {
-  if (changed) return <p className="mt-0.5 text-xs font-semibold text-warn-ink">Sin guardar</p>
-  if (typeof a?.is_starter !== 'boolean') return null
-  if (a.lineup_pending) return <p className="mt-0.5 text-xs font-semibold text-warn-ink">{a.is_starter ? 'Titular' : 'Suplente'} · por avisar</p>
-  return a.lineup_notified_at
-    ? <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-ok"><CheckCheck className="size-3.5" aria-hidden /> {a.is_starter ? 'Titular' : 'Suplente'} · avisado {fmt(a.lineup_notified_at, 'HH:mm')}</p>
-    : null
+/** Bajo el nombre: Titular / Suplente cambiado y aún sin guardar. */
+function LineupState({ changed }: { changed: boolean }) {
+  return changed ? <p className="mt-0.5 text-xs font-semibold text-warn-ink">Sin guardar</p> : null
 }
 
-/** «Avisar alineación»: a cada padre, si su hijo empieza de titular o en la banca. Repetirlo avisa solo a quien cambió. */
-function LineupNotify({ event, dirty }: { event: EventDetail; dirty: boolean }) {
-  const [sent, setSent] = useState<{ notified: number; unchanged: number } | null>(null)
-  const notify = usePcMutation<void, { notified: number; unchanged: number; notified_at: string }>({
-    method: 'POST', path: `events/${event.id}/lineup-notify`, idempotent: true, body: () => ({}),
-    invalidate: [['event', event.id]],
-    onSuccess: (r) => setSent(r),
-  })
-  const pending = event.attendance.filter((a) => a.lineup_pending).length
-  const marked = event.attendance.filter((a) => typeof a.is_starter === 'boolean').length
-  const last = event.attendance.map((a) => a.lineup_notified_at).filter((x): x is string => !!x).sort().at(-1)
-  const allowed = !event.is_draft && event.status !== 'cancelled' && !event.result_published_at
-
-  return (
-    <section aria-labelledby="lineup-h" className="card space-y-2 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 id="lineup-h" className="title text-xl">Alineación</h2>
-          <p className="text-sm text-muted">
-            {!allowed ? (event.is_draft ? 'Publique el partido para avisar la alineación.' : 'Ya no se puede avisar la alineación de este partido.')
-              : dirty ? 'Guarde la asistencia antes de avisar.'
-              : !marked ? 'Marque Titular o Suplente y guarde para poder avisar.'
-              : pending ? `${pending} ${pending === 1 ? 'cambio' : 'cambios'} por avisar.`
-              : 'Todo avisado.'}
-            {last && ` Último aviso: ${fmt(last, "d 'de' MMM, HH:mm")}.`}
-          </p>
-        </div>
-        <button className="btn-primary" disabled={!allowed || dirty || !pending || notify.isPending} onClick={() => { setSent(null); notify.mutate() }}>
-          <Megaphone className="size-5" aria-hidden /> {notify.isPending ? 'Avisando…' : 'Avisar alineación'}
-        </button>
-      </div>
-      {sent && (
-        <Alert tone="success">
-          {sent.notified ? `Se avisó a los padres de ${sent.notified} ${sent.notified === 1 ? 'jugador' : 'jugadores'} si su hijo empieza de titular o en la banca.` : 'No había cambios por avisar.'}
-        </Alert>
-      )}
-      <ErrorAlert error={notify.error} />
-    </section>
-  )
-}

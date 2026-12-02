@@ -13,7 +13,7 @@ export interface LineupRow {
 
 export interface StatTap { stat_code: string; player_id: number; value: number; minute: number | null; period: number | null }
 /** Cambio. `saved: false` = se está llenando (no cuenta para los minutos ni se envía). Sin `saved` = guardado. */
-export interface Sub { in_id: number | null; out_id: number | null; minute: number | null; saved?: boolean }
+export interface Sub { in_id: number | null; out_id: number | null; minute: number | null; saved?: boolean; /** id en la API (cambio registrado en vivo, v1.26). */ id?: number }
 
 /** Cambios guardados con «Guardar cambio» (los que vienen de la API también cuentan como guardados). */
 export function savedSubs(s: Pick<SheetState, 'subs'>): Sub[] {
@@ -54,14 +54,9 @@ export function sheetFromEvent(ev: EventDetail, roster: RosterEntry[]): SheetSta
     ev.callups.filter((c) => c.status === 'called').forEach((c) => {
       if (lineup[c.player_id]) lineup[c.player_id].played = true
     })
-    // Titular o suplente marcado en la asistencia (v1.23): llena la ficha mientras no tenga alineación guardada.
-    ev.attendance.forEach((a) => {
-      const r = lineup[a.player_id]
-      if (!r || typeof a.is_starter !== 'boolean') return
-      r.played = true
-      r.is_starter = a.is_starter
-    })
   }
+
+  applyAttendanceStarters(lineup, ev)
 
   const stats: StatTap[] = []
   const subs: Sub[] = []
@@ -71,7 +66,7 @@ export function sheetFromEvent(ev: EventDetail, roster: RosterEntry[]): SheetSta
     if (type === 'stat' && a.stat_code && a.player_id) {
       stats.push({ stat_code: a.stat_code, player_id: a.player_id, value: a.value ?? 1, minute: a.minute ?? null, period: a.period ?? null })
     } else if (type === 'sub_in') {
-      subs.push({ in_id: a.player_id ?? null, out_id: a.related_player_id ?? null, minute: a.minute ?? null })
+      subs.push({ in_id: a.player_id ?? null, out_id: a.related_player_id ?? null, minute: a.minute ?? null, ...(a.id ? { id: a.id } : {}) })
     } else if (type !== 'sub_out') {
       other.push(a)
     }
@@ -83,6 +78,23 @@ export function sheetFromEvent(ev: EventDetail, roster: RosterEntry[]): SheetSta
     shootout: { on: !!so, them: so?.score_them ?? 0, kicks: so?.kicks ?? [] },
     duration: matchLength(ev.sport),
   }
+}
+
+/**
+ * Titular o suplente se marca solo en Asistencia (la ficha ya no lo edita). Si la asistencia lo trae,
+ * manda sobre lo guardado en la ficha; si no trae ninguno (partidos viejos), se conserva la ficha.
+ */
+export function applyAttendanceStarters(lineup: Record<number, LineupRow>, ev: Pick<EventDetail, 'attendance'>): Record<number, LineupRow> {
+  const marked = ev.attendance.filter((a) => typeof a.is_starter === 'boolean')
+  if (!marked.length) return lineup
+  Object.values(lineup).forEach((r) => { r.is_starter = false })
+  marked.forEach((a) => {
+    const r = lineup[a.player_id]
+    if (!r) return
+    r.played = true
+    r.is_starter = a.is_starter as boolean
+  })
+  return lineup
 }
 
 // ── Cambios y minutos jugados ───────────────────────────────────────────────
@@ -194,9 +206,9 @@ export function subError(s: SheetState, index: number, unlimited = false): strin
   return null
 }
 
-/** «Guardar cambio»: lo marca como guardado y lo deja después de los demás guardados (en orden de minuto). */
-export function saveSub(s: SheetState, index: number): SheetState {
-  const subs = s.subs.map((x, i) => (i === index ? { ...x, saved: true } : x))
+/** «Guardar cambio»: lo marca como guardado (con su id de la API, si lo hay) y lo ordena por minuto con los demás guardados. */
+export function saveSub(s: SheetState, index: number, id?: number): SheetState {
+  const subs = s.subs.map((x, i) => (i === index ? { ...x, saved: true, ...(id ? { id } : {}) } : x))
   const saved = subs.filter((x) => x.saved !== false).sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0))
   return withMinutes({ ...s, subs: [...saved, ...subs.filter((x) => x.saved === false)] })
 }

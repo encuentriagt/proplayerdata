@@ -4,7 +4,6 @@ import { fmt } from '../../lib/dates'
 import { useOrg } from '../../lib/org'
 import { ATTENDANCE, ATTENDANCE_ORDER } from '../../lib/labels'
 import { usePcMutation, useRoster } from '../../lib/queries'
-import { ApiError } from '../../lib/api'
 import type { AttendanceStatus, EventDetail } from '../../lib/types'
 import { BellRing, Check, CheckCheck, X } from 'lucide-react'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
@@ -44,20 +43,11 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
     invalidate: [['event', event.id]],
     onSuccess: () => {
       setInjuryNotified(newInjured.map((p) => p.first_name)); setOk(rectifies ? 'correction' : 'first'); setRectified(changedNames); setConfirm(false)
-      // Titular / Suplente sale con el mismo «Guardar y publicar» (ya no hay botón aparte). Solo avisa a quien cambió.
-      if (lineupAllowed && players.some((p) => canStart(sel[p.id]) && starter[p.id] !== undefined)) notifyLineup.mutate()
     },
   })
   // Ya se avisó antes (partido publicado con asistencia guardada): cambiar algo es una rectificación.
   const rectifies = !event.is_draft && event.attendance.length > 0
   const [rectified, setRectified] = useState<string[]>([])
-  const lineupAllowed = isMatch && !event.is_draft && event.status !== 'cancelled' && !event.result_published_at
-  const notifyLineup = usePcMutation<void, { notified: number }>({
-    method: 'POST', path: `events/${event.id}/lineup-notify`, idempotent: true, body: () => ({}),
-    invalidate: [['event', event.id]],
-  })
-  // «No se puede avisar» (p. ej. el partido ya terminó) no es un error para el coach.
-  const lineupError = notifyLineup.error instanceof ApiError && notifyLineup.error.code === 'lineup_not_allowed' ? null : notifyLineup.error
 
   // Mientras haya lesiones sin «Enterado», se revisa cada 20 s (solo si no hay cambios sin guardar).
   const { slug } = useOrg()
@@ -139,7 +129,7 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
             <div className="min-w-0 flex-1">
               <p className="flex min-w-0 items-center gap-2">
                 <span className="truncate font-semibold">{p.full_name}</span>
-                {(() => { const c = callupOf.get(p.id); return c && <PlayerArrival response={c.guardian_response} to={{ mode: c.transport_to, other: c.transport_to_other }} from={{ mode: c.transport_from, other: c.transport_from_other }} /> })()}
+                {(() => { const c = callupOf.get(p.id); return c && <PlayerArrival name={p.full_name} response={c.guardian_response} to={{ mode: c.transport_to, other: c.transport_to_other }} from={{ mode: c.transport_from, other: c.transport_from_other }} /> })()}
               </p>
               <p className="truncate text-xs text-muted">{p.position?.name ?? 'Sin posición'}</p>
               {canStart(sel[p.id]) && <LineupState changed={starterChanged(p.id)} />}
@@ -183,8 +173,6 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
       </ul>
       <ArrivalLegend transport={event.callups.some((c) => c.transport_to || c.transport_from)} />
       <p className="text-xs text-muted">A = asiste · NA = no asiste (con aviso) · L = lesión · NJ = no justificado · LT = llegó tarde</p>
-
-      <ErrorAlert error={lineupError} />
 
       <div className="sticky bottom-0 -mx-4 bg-paper/95 px-4 py-3 backdrop-blur">
         <button className="btn-primary min-h-12 w-full sm:w-auto" disabled={!dirty || save.isPending || !hasChanges} onClick={() => (event.is_draft && !newInjured.length ? save.mutate() : (save.reset(), setConfirm(true)))}>

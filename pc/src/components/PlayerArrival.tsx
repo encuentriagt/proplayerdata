@@ -1,11 +1,12 @@
-import { Bus, Car, CircleCheck, CircleHelp, CircleX, LogIn, LogOut, MapPin, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Bus, Car, CircleAlert, CircleCheck, CircleHelp, CircleX, type LucideIcon } from 'lucide-react'
 import type { GuardianResponse, TransportMode } from '../lib/types'
 
-/** Mismos íconos y colores que la App: Bus oro, Carro cian, Otro verde (v1.25). */
-export const TRANSPORT: Record<TransportMode, { label: string; Icon: LucideIcon; cls: string }> = {
+/** Bus y carro con los colores de la App; «Otro», exclamación amarilla (pedido del dueño). */
+const TRANSPORT: Record<TransportMode, { label: string; Icon: LucideIcon; cls: string }> = {
   bus: { label: 'en bus', Icon: Bus, cls: 'text-ppd-star' },
   car: { label: 'en carro', Icon: Car, cls: 'text-ppd-cyan' },
-  other: { label: 'otro', Icon: MapPin, cls: 'text-ppd-green' },
+  other: { label: 'otro', Icon: CircleAlert, cls: 'text-amber-500' },
 }
 
 const RESPONSE: Record<GuardianResponse, { label: string; Icon: LucideIcon; cls: string }> = {
@@ -16,41 +17,50 @@ const RESPONSE: Record<GuardianResponse, { label: string; Icon: LucideIcon; cls:
 
 export interface Trip { mode?: TransportMode | null; other?: string | null }
 
-/** «en bus», «en carro» o el texto del padre con «Otro» («Con la abuela»). */
-function tripText(t: Trip): string | null {
+/** «Se seleccionó ida en bus» · «Se seleccionó regreso en carro» · con «Otro», lo que escribió el padre. */
+export function tripMessage(dir: 'ida' | 'regreso', t: Trip): string | null {
   if (!t.mode) return null
-  return t.mode === 'other' ? (t.other?.trim() || 'Otro') : TRANSPORT[t.mode].label
+  if (t.mode === 'other') return `${dir === 'ida' ? 'Ida' : 'Regreso'}: ${t.other?.trim() || 'otro (sin detalle)'}`
+  return `Se seleccionó ${dir} ${TRANSPORT[t.mode].label}`
 }
 
 /**
- * Solo íconos (informativo; lo responde el padre en la App y el coach no lo cambia):
- * confirmación del padre, cómo va y cómo regresa. El padre puede no confirmar y aun así el niño llegar.
+ * Solo íconos junto al nombre (informativo; lo responde el padre en la App y el coach no lo cambia):
+ * confirmación, ida y regreso. Al tocar un ícono aparece el mensaje.
  */
-export function PlayerArrival({ response, to, from }: { response?: GuardianResponse | null; to?: Trip; from?: Trip }) {
-  const toText = to ? tripText(to) : null
-  const fromText = from ? tripText(from) : null
-  if (!response && !toText && !fromText) return null
-  const r = response ? RESPONSE[response] : null
-  const parts = [
-    r?.label,
-    toText && (to!.mode === 'other' ? `Llega: ${toText}` : `Llega ${toText}`),
-    fromText && (from!.mode === 'other' ? `Regresa: ${fromText}` : `Regresa ${fromText}`),
-  ].filter(Boolean).join('. ')
-  return (
-    <span role="img" aria-label={parts} title={parts} className="inline-flex shrink-0 items-center gap-2 text-muted">
-      {r && <r.Icon className={`size-5 ${r.cls}`} aria-hidden />}
-      {to?.mode && <TripIcon Dir={LogIn} mode={to.mode} />}
-      {from?.mode && <TripIcon Dir={LogOut} mode={from.mode} />}
-    </span>
-  )
-}
+export function PlayerArrival({ name, response, to, from }: { name: string; response?: GuardianResponse | null; to?: Trip; from?: Trip }) {
+  const [open, setOpen] = useState<number | null>(null)
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (open === null) return
+    const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(null) }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close) }
+  }, [open])
 
-function TripIcon({ Dir, mode }: { Dir: LucideIcon; mode: TransportMode }) {
-  const { Icon, cls } = TRANSPORT[mode]
+  const r = response ? RESPONSE[response] : null
+  const items = [
+    r && { Icon: r.Icon, cls: r.cls, msg: r.label },
+    to?.mode && { Icon: TRANSPORT[to.mode].Icon, cls: TRANSPORT[to.mode].cls, msg: tripMessage('ida', to)! },
+    from?.mode && { Icon: TRANSPORT[from.mode].Icon, cls: TRANSPORT[from.mode].cls, msg: tripMessage('regreso', from)! },
+  ].filter(Boolean) as { Icon: LucideIcon; cls: string; msg: string }[]
+  if (!items.length) return null
+
   return (
-    <span className="inline-flex items-center gap-0.5 rounded-full bg-paper px-1.5 py-0.5">
-      <Dir className="size-3" aria-hidden />
-      <Icon className={`size-4 ${cls}`} aria-hidden />
+    <span ref={box} className="relative inline-flex shrink-0 items-center gap-1" role="group" aria-label={`Respuesta del padre de ${name}`}>
+      {items.map(({ Icon, cls, msg }, i) => (
+        <button key={i} type="button" aria-label={msg} aria-expanded={open === i} title={msg}
+          onClick={() => setOpen(open === i ? null : i)}
+          className="grid size-7 place-items-center rounded-full hover:bg-black/5 focus-visible:outline-2">
+          <Icon className={`size-5 ${cls}`} aria-hidden />
+        </button>
+      ))}
+      {open !== null && items[open] && (
+        <span role="status" className="absolute top-full left-0 z-30 mt-1 w-max max-w-64 rounded-[10px] bg-ink px-3 py-2 text-xs font-semibold text-white shadow-lg">
+          {items[open].msg}
+        </span>
+      )}
     </span>
   )
 }
@@ -63,11 +73,10 @@ export function ArrivalLegend({ transport }: { transport: boolean }) {
       <span className="inline-flex items-center gap-1"><CircleX className="size-3.5 text-err" aria-hidden /> no asiste</span>
       <span className="inline-flex items-center gap-1"><CircleHelp className="size-3.5" aria-hidden /> sin confirmar</span>
       {transport && <>
-        <span className="inline-flex items-center gap-1"><LogIn className="size-3.5" aria-hidden /> llega</span>
-        <span className="inline-flex items-center gap-1"><LogOut className="size-3.5" aria-hidden /> regresa</span>
         <span className="inline-flex items-center gap-1"><Bus className="size-3.5 text-ppd-star" aria-hidden /> bus</span>
         <span className="inline-flex items-center gap-1"><Car className="size-3.5 text-ppd-cyan" aria-hidden /> carro</span>
-        <span className="inline-flex items-center gap-1"><MapPin className="size-3.5 text-ppd-green" aria-hidden /> otro (pase el mouse para ver)</span>
+        <span className="inline-flex items-center gap-1"><CircleAlert className="size-3.5 text-amber-500" aria-hidden /> otro</span>
+        <span>· primero la ida, luego el regreso; toque un ícono para ver el detalle</span>
       </>}
       <span>· Lo responde el padre en la App; es solo informativo.</span>
     </p>

@@ -21,11 +21,21 @@ test('Asistencia: íconos de la confirmación del padre y de cómo llega y se va
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=asistencia`)
 
-  await expect(page.getByRole('img', { name: 'El padre confirmó que asiste. Llega en bus. Regresa: Con la abuela' })).toBeVisible()
-  await expect(page.getByRole('img', { name: 'El padre no ha confirmado' })).toBeVisible()
+  // Solo íconos: confirmación, ida (bus) y regreso («Otro»: exclamación). Al tocarlos aparece el mensaje.
+  const ana = page.getByRole('group', { name: 'Respuesta del padre de Ana López' })
+  await expect(ana.getByRole('button')).toHaveCount(3)
+  await ana.getByRole('button', { name: 'Se seleccionó ida en bus' }).click()
+  await expect(ana.getByRole('status')).toHaveText('Se seleccionó ida en bus')
+  await ana.getByRole('button', { name: 'Regreso: Con la abuela' }).click()
+  await expect(ana.getByRole('status')).toHaveText('Regreso: Con la abuela')
+  await page.keyboard.press('Escape')
+  await expect(ana.getByRole('status')).toHaveCount(0)
+  await ana.getByRole('button', { name: 'El padre confirmó que asiste' }).click()
+  await expect(ana.getByRole('status')).toHaveText('El padre confirmó que asiste')
+  await expect(page.getByRole('group', { name: 'Respuesta del padre de Luis Pérez' }).getByRole('button', { name: 'El padre no ha confirmado' })).toBeVisible()
   await expect(page.getByText('Lo responde el padre en la App; es solo informativo.')).toBeVisible()
 
   // Es informativo: aunque el padre no confirmó, el coach marca que Luis llegó
   await page.getByRole('group', { name: 'Asistencia de Luis Pérez' }).getByRole('button', { name: 'Asiste', exact: true }).click()
-  await expect(page.getByRole('img', { name: 'El padre no ha confirmado' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'El padre no ha confirmado' })).toBeVisible()
 })

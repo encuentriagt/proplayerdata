@@ -177,6 +177,8 @@ export interface PcEvent {
   /** Borrador: no sale en la App ni avisa a nadie hasta publicarlo (published_at: null). */
   is_draft?: boolean
   published_at?: string | null
+  /** Reloj del partido (v1.26): hora de inicio de cada tiempo. */
+  clock?: { periods: { period: number; started_at: string }[] } | null
   /** Marcador en vivo (último «Notificar»); null antes del primero o con resultado final. */
   live?: LiveScore | null
 }
@@ -210,6 +212,8 @@ export type GuardianResponse = 'pending' | 'confirmed' | 'declined'
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused' | 'injured'
 
 export interface MatchAction {
+  /** Desde v1.26 (cambios registrados en vivo). */
+  id?: number
   type?: 'stat' | 'sub_in' | 'sub_out' | 'note'
   stat_code?: string | null
   player_id?: number | null

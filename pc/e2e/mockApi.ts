@@ -251,6 +251,34 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       const ev = evaluations[key]
       return ok(route, { sport_id: sid, attributes: ev?.attributes ?? null, updated_at: ev?.updated_at ?? null, catalog, can_edit: true })
     }
+    // Cambios en vivo y reloj (v1.26)
+    const sb = pc.match(/^events\/(\d+)\/(substitutions|kickoff)(?:\/(\d+))?$/)
+    if (sb) {
+      const e = events[Number(sb[1])]
+      const fail = (code: string, message: string) => route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
+      if (sb[2] === 'kickoff') {
+        e.clock ??= { periods: [] }
+        const prev = e.clock.periods.find((p: any) => p.period === body.period)
+        const at = new Date().toISOString()
+        if (!prev) e.clock.periods.push({ period: body.period, started_at: at })
+        else if (body.restart) prev.started_at = at
+        return ok(route, { clock: e.clock })
+      }
+      if (e.is_draft || e.status === 'cancelled' || e.result_published_at) return fail('substitution_not_allowed', 'El partido no está en juego.')
+      if (method === 'DELETE') {
+        e.actions = e.actions.filter((a: any) => a.id !== Number(sb[3]))
+        return route.fulfill({ status: 204 })
+      }
+      // En la cancha: titulares (ficha o asistencia) + cambios anteriores
+      const starters = e.lineup.length ? e.lineup.filter((l: any) => l.is_starter).map((l: any) => l.player_id) : e.attendance.filter((a: any) => a.is_starter === true).map((a: any) => a.player_id)
+      const since = new Map<number, number>(starters.map((id: number) => [id, 0]))
+      for (const a of e.actions.filter((x: any) => x.type === 'sub_in')) { since.delete(a.related_player_id); since.set(a.player_id, a.minute ?? 0) }
+      if (!since.has(body.out_player_id)) return fail('not_on_field', 'Quien sale no está en la cancha.')
+      if (since.has(body.in_player_id)) return fail('already_on_field', 'Quien entra ya está en la cancha.')
+      const sub = { id: nextId++, type: 'sub_in', player_id: body.in_player_id, related_player_id: body.out_player_id, minute: body.minute }
+      e.actions.push(sub)
+      return ok(route, { substitution: { id: sub.id, out_player_id: body.out_player_id, in_player_id: body.in_player_id, minute: body.minute }, notified: 2, minutes_out: body.minute - (since.get(body.out_player_id) ?? 0) }, 201)
+    }
     const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish|live-score|lineup-notify))?$/)
     if (m) {
       const e = events[Number(m[1])]
@@ -315,7 +343,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         e.score_them = body.score_them
         e.lineup = body.lineup
         e.shootout = body.shootout ?? null
-        e.actions = body.actions.map((a: any) => ({ type: 'stat', ...a }))
+        e.actions = body.actions.map((a: any) => ({ type: 'stat', ...a, ...(a.type === 'sub_in' ? { id: nextId++ } : {}) }))
         if (body.publish) { e.status = 'finished'; e.result_published_at ??= new Date().toISOString(); e.live = null }
         const scored = body.actions.filter((a: any) => a.stat_code === 'goal').reduce((n: number, a: any) => n + (a.value ?? 1), 0)
         const warnings = scored !== body.score_us ? [`La suma de anotaciones de sus jugadores (${scored}) no coincide con el marcador (${body.score_us}).`] : []

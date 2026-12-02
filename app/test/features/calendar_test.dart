@@ -270,12 +270,12 @@ void main() {
     expect(find.text('Tanda 4 – 3 · Cobró 1, anotó 1'), findsOneWidget);
     // Luis
     await tester.scrollUntilVisible(
-      find.text('Lesión'),
+      find.text('Lesión (no asiste)'),
       200,
       scrollable: find.byType(Scrollable).last,
     );
     expect(find.text('Reserva · Sin respuesta'), findsOneWidget);
-    expect(find.text('Lesión'), findsOneWidget);
+    expect(find.text('Lesión (no asiste)'), findsOneWidget);
     expect(find.text('Tobillo'), findsOneWidget);
   });
 

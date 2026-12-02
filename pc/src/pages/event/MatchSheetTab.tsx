@@ -479,8 +479,8 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       )}
 
       {/* Acciones fijas abajo para el celular */}
-      {/* Celular: barra fija abajo. Escritorio: arriba a la derecha (diseño). */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 p-3 backdrop-blur lg:static lg:order-first lg:border-0 lg:bg-transparent lg:p-0">
+      {/* Celular: barra fija abajo. Escritorio: al final, debajo de «Finalizar partido» (pedido del dueño). */}
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
         <div className="mx-auto flex max-w-6xl gap-2 lg:justify-end">
           {!published && (
             <button className="btn-secondary flex-1 sm:flex-none" disabled={save.isPending} onClick={() => save.mutate(false)}>

@@ -84,6 +84,7 @@ class _MainShellState extends ConsumerState<MainShell>
     switch (m.kind) {
       case 'live_score' ||
           'lineup' ||
+          'substitution' ||
           'not_called' ||
           'callup_correction' ||
           'match_result' ||

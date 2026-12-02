@@ -496,7 +496,7 @@ class EventController extends Controller
 
         $notified = 0;
         if ($changed) {
-            // Lesión: siempre (partido o entreno, publicado o borrador). Lo demás: solo en partidos publicados.
+            // Solo en partidos publicados («Lesión» es un aviso normal: no asiste por estar lesionado).
             $notified = $this->notifier->attendance($event, $changed, ! ($event->type === 'match' && ! $event->isDraft()));
         }
         Audit::log('event.attendance_saved', $event, ['count' => count($data['records']), 'changed' => count($changed)], $organization->id);

@@ -261,29 +261,20 @@ class EventsTest extends TestCase
         ])->json('data.id');
 
         $inj = fn () => UserNotification::where('user_id', $papa->id)->where('kind', 'injury');
-        // En borrador: la asistencia normal no avisa, pero la LESIÓN sí (urgente).
+        // «Lesión» = no asiste por estar lesionado: aviso normal (no urgente). En borrador no se avisa nada.
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured', 'note' => 'Tobillo'], ['player_id' => $beto->id, 'status' => 'present']]])
-            ->assertOk()->assertJsonPath('data.notified', 1);
-        $this->assertSame(0, $q()->count());
-        $this->assertSame('Ana se lesionó en Sub-12 vs X. Nota del coach: Tobillo', $inj()->value('body'));
-        $this->assertSame('Tobillo', $inj()->first()->data['note']);
-        // Al publicar no se repite la lesión.
+            ->assertOk()->assertJsonPath('data.notified', 0);
+        // Al publicar: aviso normal de asistencia.
         $this->as($coach)->postJson($this->base."/events/{$id}/publish")->assertOk();
-        $this->assertSame(0, $q()->count());
-        $this->assertSame(1, $inj()->count());
+        $this->assertSame('Ana: No asiste (lesionado).', $q()->value('body'));
+        $this->assertSame(0, $inj()->count());
 
         // Guardar igual no repite; corregir avisa solo al que cambió.
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured']]])->assertJsonPath('data.notified', 0);
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present']]])->assertJsonPath('data.notified', 1);
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured']]])->assertJsonPath('data.notified', 1);
-        $this->assertSame([1, 2], [$q()->count(), $inj()->count()]);
-
-        // "Enterado" del padre: lo ve el coach en la PC.
-        $nid = $inj()->latest('id')->value('id');
-        $this->as($coach)->getJson($this->base."/events/{$id}")->assertJsonPath('data.attendance.0.injury_acked_at', null);
-        $this->as($papa)->postJson("/api/me/notifications/{$nid}/ack")->assertOk()->assertJsonPath('data.read', true);
-        $this->assertNotNull(collect($this->as($coach)->getJson($this->base."/events/{$id}")->json('data.attendance'))->firstWhere('player_id', $ana->id)['injury_acked_at']);
-        $this->as($coach)->postJson("/api/me/notifications/{$nid}/ack")->assertNotFound();
+        $this->assertSame('Rectificación: Ana no asiste (lesionado).', $q()->latest('id')->value('body'));
+        $this->assertSame([3, 0], [$q()->count(), $inj()->count()]);
 
         // status null quita la marca; "late" ya no se acepta.
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $beto->id, 'status' => null]]])->assertOk();
@@ -291,9 +282,9 @@ class EventsTest extends TestCase
         // "Llegó tarde" (late) vuelve a existir: avisa y cuenta aparte.
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'late']]])->assertJsonPath('data.notified', 1);
         $this->assertSame('Rectificación: Ana llegó tarde.', $q()->latest('id')->value('body'));
-        // Lesión en un entreno también avisa.
+        // En un entreno la asistencia no avisa (tampoco la lesión).
         $tr = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'training', 'starts_at' => now()->subHour()->toDateTimeString(), 'publish' => true, 'callups' => [['player_id' => $ana->id]]])->json('data.id');
-        $this->as($coach)->putJson($this->base."/events/{$tr}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured']]])->assertJsonPath('data.notified', 1);
+        $this->as($coach)->putJson($this->base."/events/{$tr}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured']]])->assertJsonPath('data.notified', 0);
         $this->as($coach)->putJson($this->base."/events/{$tr}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'late']]])->assertJsonPath('data.notified', 0);
         $this->as($papa)->getJson("/api/app/children/{$ana->id}/stats")->assertJsonPath('data.attendance.late', 2);
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured']]])->assertOk();

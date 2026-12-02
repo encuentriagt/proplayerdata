@@ -4,6 +4,7 @@ import { CALLUP, GUARDIAN_RESPONSE } from '../../lib/labels'
 import { usePcMutation, useRoster } from '../../lib/queries'
 import type { CallupStatus, EventDetail, RosterEntry } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { PlayerArrival } from '../../components/PlayerArrival'
 import { Alert, Avatar, Empty, ErrorAlert, Spinner } from '../../components/ui'
 
 interface SaveResult { count: number; called?: number; newly_called: number[]; newly_not_called?: number[]; corrected?: number }
@@ -51,6 +52,7 @@ export function CallupsTab({ event }: { event: EventDetail }) {
   // Rectificación: partido publicado y por jugarse.
   const rectifies = isMatch && published && future
   const responses = new Map(event.callups.map((c) => [c.player_id, c.guardian_response]))
+  const callupOf = new Map(event.callups.map((c) => [c.player_id, c]))
   const changed = active.filter((p) => statusOf(sel, p.id) !== statusOf(initial, p.id))
   const dirty = changed.length > 0
   const nowCalled = changed.filter((p) => statusOf(sel, p.id) === 'called')
@@ -92,6 +94,12 @@ export function CallupsTab({ event }: { event: EventDetail }) {
                 <p className="text-xs text-black/60">
                   {p.position?.name ?? 'Sin posición'}
                   {resp && initial[p.id] === 'called' && c === 'called' && <span className={`chip ml-2 ${GUARDIAN_RESPONSE[resp].cls}`}>{GUARDIAN_RESPONSE[resp].label}</span>}
+                  {/* Cómo va y cómo regresa (lo que eligió el padre al confirmar): mismos íconos que en Asistencia */}
+                  {initial[p.id] === 'called' && c === 'called' && (() => {
+                    const cu = callupOf.get(p.id)
+                    return cu && <span className="ml-1 align-middle"><PlayerArrival name={p.full_name}
+                      to={{ mode: cu.transport_to, other: cu.transport_to_other }} from={{ mode: cu.transport_from, other: cu.transport_from_other }} /></span>
+                  })()}
                   {rectifies && c !== statusOf(initial, p.id) && <span className="ml-2 font-semibold text-warn-ink">Rectificación</span>}
                 </p>
               </div>

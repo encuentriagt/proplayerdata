@@ -80,3 +80,28 @@ test('Convocatoria de un borrador: no avisa ni pide confirmar', async ({ page })
   await expect(page.getByText('Convocatoria guardada. Se avisará al publicar el partido.')).toBeVisible()
   expect(api.calls.filter((c) => c.path.endsWith('/callups')).at(-1)!.body.players).toEqual([{ player_id: 15, status: 'called' }, { player_id: 18, status: 'not_called' }])
 })
+
+test('Convocatoria: junto a «Confirmado» van los íconos de ida y regreso que eligió el padre', async ({ page }) => {
+  mockApi(page)
+  await entrar(page)
+  const id = await page.evaluate(async () => {
+    const d = new Date(Date.now() - 6 * 3600e3 + 3 * 864e5).toISOString().slice(0, 10)
+    const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: true,
+        callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
+    const ev = (await r.json()).data.id as number
+    await fetch(`/api/__test/respond/${ev}/15`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guardian_response: 'confirmed', transport_to: 'car', transport_from: 'other', transport_from_other: 'Con el tío' }) })
+    return ev
+  })
+  await page.goto(`/colegio-demo/eventos/${id}?tab=convocatoria`)
+  const ana = page.getByRole('group', { name: 'Respuesta del padre de Ana López' })
+  await expect(page.getByText('Confirmado')).toBeVisible()
+  await expect(ana.getByRole('button')).toHaveCount(2)
+  await ana.getByRole('button', { name: 'Se seleccionó ida en carro' }).click()
+  await expect(ana.getByRole('status')).toHaveText('Se seleccionó ida en carro')
+  await ana.getByRole('button', { name: 'Regreso: Con el tío' }).click()
+  await expect(ana.getByRole('status')).toHaveText('Regreso: Con el tío')
+  // Sin respuesta de transporte no hay íconos
+  await expect(page.getByRole('group', { name: 'Respuesta del padre de Luis Pérez' })).toHaveCount(0)
+})

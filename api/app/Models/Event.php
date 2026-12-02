@@ -19,7 +19,7 @@ class Event extends Model
     protected function casts(): array
     {
         return [
-            'starts_at' => 'datetime', 'ends_at' => 'datetime', 'result_published_at' => 'datetime', 'published_at' => 'datetime', 'time_pending' => 'boolean',
+            'starts_at' => 'datetime', 'ends_at' => 'datetime', 'result_published_at' => 'datetime', 'published_at' => 'datetime', 'time_pending' => 'boolean', 'clock' => 'array',
             'score_us' => 'integer', 'score_them' => 'integer',
             'shootout_us' => 'integer', 'shootout_them' => 'integer', 'shootout_kicks' => 'array',
             'live_score_us' => 'integer', 'live_score_them' => 'integer', 'live_updated_at' => 'datetime',

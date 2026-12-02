@@ -173,23 +173,73 @@ class EventsTest extends TestCase
 
         // Borrador: no se puede avisar.
         $this->as($coach)->postJson("$url/lineup-notify")->assertStatus(422)->assertJsonPath('error.code', 'lineup_not_allowed');
+        // Al publicar: un solo aviso de asistencia con titular/suplente; «Avisar alineación» ya no encuentra pendientes.
+        $att = fn () => UserNotification::where('user_id', $papa->id)->where('kind', 'attendance');
         $this->as($coach)->postJson("$url/publish")->assertOk();
-        $this->as($coach)->postJson("$url/lineup-notify")->assertOk()->assertJsonPath('data.notified', 1)->assertJsonPath('data.unchanged', 0);
-        $this->assertSame('Ana empieza de titular', $lin()->value('title'));
-        $this->assertStringContainsString('Liceo Norte', $lin()->value('body'));
-        $this->assertStringContainsString('Campo Central', $lin()->value('body'));
+        $this->assertSame('Ana: Asiste · Titular.', $att()->value('body'));
+        $this->assertFalse(collect($this->as($coach)->getJson($url)->json('data.attendance'))->firstWhere('player_id', $ana->id)['lineup_pending']);
+        $this->as($coach)->postJson("$url/lineup-notify")->assertOk()->assertJsonPath('data.notified', 0)->assertJsonPath('data.unchanged', 1);
+        $this->assertSame(0, $lin()->count());
 
-        // Repetir sin cambios: nadie; al cambiar, solo el que cambió.
-        $this->as($coach)->postJson("$url/lineup-notify")->assertJsonPath('data.notified', 0)->assertJsonPath('data.unchanged', 1);
+        // Solo cambia titular/suplente: «ahora va de Suplente».
+        $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present', 'is_starter' => false]]])->assertJsonPath('data.notified', 1);
+        $this->assertSame('Ana: ahora va de Suplente.', $att()->latest('id')->value('body'));
+        // Guardar igual: nada. Cambiar estado: rectificación.
+        $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present', 'is_starter' => false]]])->assertJsonPath('data.notified', 0);
+        $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'late', 'is_starter' => true]]])->assertJsonPath('data.notified', 1);
+        $this->assertSame('Rectificación: Ana llegó tarde · Titular.', $att()->latest('id')->value('body'));
+        $this->as($coach)->postJson("$url/lineup-notify")->assertJsonPath('data.notified', 0);
         $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'late', 'is_starter' => false]]])->assertOk();
-        $this->as($coach)->postJson("$url/lineup-notify")->assertJsonPath('data.notified', 1);
-        $this->assertSame('Cambio: Ana ahora empieza en la banca', $lin()->latest('id')->value('title'));
 
         // La App ve lo avisado.
         $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.attendance.is_starter', false);
         // Guardar sin is_starter conserva la marca.
         $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present']]])->assertOk();
         $this->assertFalse(collect($this->as($coach)->getJson($url)->json('data.attendance'))->firstWhere('player_id', $ana->id)['is_starter']);
+    }
+
+    public function test_cambios_en_vivo_reloj_y_minutos_en_resultado(): void
+    {
+        ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();
+        GuardianPlayer::create(['user_id' => $papa->id, 'player_id' => $beto->id, 'verified_at' => now()]);
+        $id = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->addMinutes(5)->toDateTimeString(),
+            'opponent_name' => 'Liceo Norte', 'publish' => false, 'callups' => [['player_id' => $ana->id], ['player_id' => $beto->id]]])->json('data.id');
+        $url = $this->base."/events/{$id}";
+        $sub = fn () => UserNotification::where('user_id', $papa->id)->where('kind', 'substitution');
+
+        // Borrador: no se permite.
+        $this->as($coach)->postJson("$url/substitutions", ['out_player_id' => $ana->id, 'in_player_id' => $beto->id, 'minute' => 25])->assertStatus(422)->assertJsonPath('error.code', 'substitution_not_allowed');
+        $this->as($coach)->postJson("$url/publish")->assertOk();
+        $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present', 'is_starter' => true], ['player_id' => $beto->id, 'status' => 'present', 'is_starter' => false]]])->assertOk();
+
+        // Reloj.
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 1])->assertOk()->assertJsonCount(1, 'data.clock.periods');
+        $t1 = $this->as($coach)->getJson($url)->json('data.clock.periods.0.started_at');
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 1])->assertJsonPath('data.clock.periods.0.started_at', $t1); // no lo reinicia
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 2])->assertJsonCount(2, 'data.clock.periods');
+
+        // Cambio: Beto (suplente) no puede salir; Ana sale al 25.
+        $this->as($coach)->postJson("$url/substitutions", ['out_player_id' => $beto->id, 'in_player_id' => $ana->id, 'minute' => 10])->assertStatus(422)->assertJsonPath('error.code', 'not_on_field');
+        $r = $this->as($coach)->postJson("$url/substitutions", ['out_player_id' => $ana->id, 'in_player_id' => $beto->id, 'minute' => 25])
+            ->assertCreated()->assertJsonPath('data.minutes_out', 25)->assertJsonPath('data.notified', 2);
+        $this->assertSame(['Ana salió del partido', 'Beto entró al partido'], $sub()->orderBy('title')->pluck('title')->all());
+        $this->assertSame('Jugó 25 minutos · Sub-12 vs Liceo Norte', $sub()->where('title', 'Ana salió del partido')->value('body'));
+        $this->assertSame('Sub-12 vs Liceo Norte · minuto 25', $sub()->where('title', 'Beto entró al partido')->value('body'));
+        // Vuelve a entrar Ana al 60; sale Beto con 35 minutos.
+        $this->as($coach)->postJson("$url/substitutions", ['out_player_id' => $beto->id, 'in_player_id' => $ana->id, 'minute' => 60])->assertJsonPath('data.minutes_out', 35);
+        $subId = $r->json('data.substitution.id');
+        $this->assertSame(2, collect($this->as($coach)->getJson($url)->json('data.actions'))->where('type', 'sub_in')->count());
+        $this->as($coach)->deleteJson("$url/substitutions/{$subId}")->assertOk();
+        $this->assertSame(1, collect($this->as($coach)->getJson($url)->json('data.actions'))->where('type', 'sub_in')->count());
+
+        // Resultado con minutos.
+        $this->as($coach)->putJson("$url/match-sheet", ['score_us' => 1, 'score_them' => 0, 'publish' => true,
+            'lineup' => [['player_id' => $ana->id, 'is_starter' => true, 'minutes_played' => 90], ['player_id' => $beto->id, 'is_starter' => false, 'minutes_played' => 30]],
+            'actions' => []])->assertOk();
+        $res = UserNotification::where('user_id', $papa->id)->where('kind', 'match_result')->pluck('body')->implode(' | ');
+        $this->assertStringContainsString("Ana jugó todo el partido (90').", $res);
+        $this->assertStringContainsString('Beto jugó 30 minutos.', $res);
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 1])->assertStatus(422);
     }
 
     public function test_asistencia_lesion_quitar_y_avisos(): void
@@ -231,7 +281,7 @@ class EventsTest extends TestCase
         $this->as($coach)->getJson($this->base."/events/{$id}")->assertJsonCount(1, 'data.attendance');
         // "Llegó tarde" (late) vuelve a existir: avisa y cuenta aparte.
         $this->as($coach)->putJson($this->base."/events/{$id}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'late']]])->assertJsonPath('data.notified', 1);
-        $this->assertSame('Ana: Llegó tarde.', $q()->latest('id')->value('body'));
+        $this->assertSame('Rectificación: Ana llegó tarde.', $q()->latest('id')->value('body'));
         // Lesión en un entreno también avisa.
         $tr = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'training', 'starts_at' => now()->subHour()->toDateTimeString(), 'publish' => true, 'callups' => [['player_id' => $ana->id]]])->json('data.id');
         $this->as($coach)->putJson($this->base."/events/{$tr}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'injured']]])->assertJsonPath('data.notified', 1);

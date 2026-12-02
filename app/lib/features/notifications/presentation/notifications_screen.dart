@@ -345,6 +345,15 @@ class _KindIcon extends StatelessWidget {
         color: PpdColors.cyan,
         child: Icon(Icons.edit_note, color: PpdColors.onInk),
       ),
+      // Cambio: entró (flecha verde hacia arriba) o salió (gris hacia abajo).
+      'substitution' when n.data['direction'] == 'out' => const _Circle(
+        color: PpdColors.paper,
+        child: Icon(Icons.south, color: PpdColors.muted),
+      ),
+      'substitution' => const _Circle(
+        color: PpdColors.green,
+        child: Icon(Icons.north, color: PpdColors.onInk),
+      ),
       'lineup' => const _Circle(
         color: PpdColors.green,
         child: Icon(Icons.sports, color: PpdColors.onInk),

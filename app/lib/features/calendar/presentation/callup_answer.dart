@@ -10,7 +10,8 @@ import '../data/event_models.dart';
 
 /// Respuesta del padre a la convocatoria: ¿asiste? y, si asiste, cómo va y
 /// cómo regresa del partido (bus, carro u otro medio escrito). Se arma la
-/// respuesta y se manda con «Enviar respuesta al coach y al colegio».
+/// respuesta y se manda con «Enviar respuesta» (o «Enviar rectificación» si
+/// cambia una respuesta ya enviada).
 class CallupAnswer extends ConsumerStatefulWidget {
   const CallupAnswer({
     super.key,
@@ -18,12 +19,38 @@ class CallupAnswer extends ConsumerStatefulWidget {
     required this.eventId,
     required this.childName,
     required this.callup,
+    this.onSent,
   });
 
   final int childId;
   final int eventId;
   final String childName;
   final Callup callup;
+
+  /// Se llamó cuando la respuesta llegó al coach y al colegio.
+  final VoidCallback? onSent;
+
+  /// El padre ya respondió completo (no asiste, o asiste con ida y regreso).
+  static bool isAnswered(Callup c) => _complete(
+    _clean((
+      response: c.response,
+      to: c.transportTo,
+      from: c.transportFrom,
+      toOther: c.transportToOther,
+      fromOther: c.transportFromOther,
+    )),
+  );
+
+  /// Falta responder: convocado, sin respuesta completa, evento a futuro.
+  static bool isPending(CalendarEvent e, Callup? c) {
+    final start = e.startsAt == null ? null : DateTime.tryParse(e.startsAt!);
+    return c != null &&
+        c.isCalled &&
+        !isAnswered(c) &&
+        !e.isCancelled &&
+        start != null &&
+        start.isAfter(DateTime.now());
+  }
 
   /// Se puede responder si está convocado, el evento no se canceló y todavía
   /// no empezó.
@@ -85,6 +112,10 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
     fromOther: widget.callup.transportFromOther,
   ));
 
+  /// Ya envió una respuesta completa (no asiste, o asiste con ida y
+  /// regreso). Un «Asiste» suelto, sin transporte, todavía no cuenta.
+  bool get _sentComplete => _complete(_sent);
+
   /// Lo que el padre está eligiendo (todavía sin enviar).
   late _Answer _draft = _sent;
   bool _sending = false;
@@ -107,7 +138,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
 
   Future<void> _send() async {
     final answer = _clean(_draft);
-    final correction = _sent.response != null;
+    final correction = _sentComplete;
     setState(() => _sending = true);
     try {
       await ref
@@ -124,6 +155,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
           );
       if (!mounted) return;
       setState(() => _sent = answer);
+      widget.onSent?.call();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -160,7 +192,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
     final going = draft.response == 'confirmed';
     final complete = _complete(draft);
     final changed = draft != _sent;
-    final alreadySent = _sent.response != null && !changed;
+    final alreadySent = _sentComplete && !changed;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -249,9 +281,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
                   : const Icon(Icons.send),
               // Ya había respondido: el cambio se informa como rectificación.
               label: Text(
-                _sent.response != null
-                    ? 'Informar rectificación al coach y al colegio'
-                    : 'Enviar respuesta al coach y al colegio',
+                _sentComplete ? 'Enviar rectificación' : 'Enviar respuesta',
               ),
             ),
             const SizedBox(height: 6),
@@ -260,8 +290,8 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
                   ? going
                         ? 'Elija cómo va y cómo regresa para poder enviar.'
                         : 'Elija si asiste o no para poder enviar.'
-                  : _sent.response != null
-                  ? 'Cambió su respuesta: informe la rectificación.'
+                  : _sentComplete
+                  ? 'Cambió su respuesta: envíe la rectificación.'
                   : 'Su respuesta todavía no se ha enviado.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: PpdColors.muted, fontSize: 13),

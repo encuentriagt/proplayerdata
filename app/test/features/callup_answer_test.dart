@@ -127,8 +127,8 @@ void main() {
   setUpAll(() => initializeDateFormatting('es'));
 
   Finder button(String text) => find.widgetWithText(FilledButton, text);
-  const enviar = 'Enviar respuesta al coach y al colegio';
-  const rectificar = 'Informar rectificación al coach y al colegio';
+  const enviar = 'Enviar respuesta';
+  const rectificar = 'Enviar rectificación';
   bool enabled(WidgetTester t, Finder f) =>
       t.widget<FilledButton>(f).onPressed != null;
 

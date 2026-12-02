@@ -10,7 +10,8 @@ import '../data/event_models.dart';
 
 /// Respuesta del padre a la convocatoria: ¿asiste? y, si asiste, cómo va y
 /// cómo regresa del partido (bus, carro u otro medio escrito). Se arma la
-/// respuesta y se manda con «Enviar respuesta al coach y al colegio».
+/// respuesta y se manda con «Enviar respuesta» (o «Enviar rectificación» si
+/// cambia una respuesta ya enviada).
 class CallupAnswer extends ConsumerStatefulWidget {
   const CallupAnswer({
     super.key,
@@ -250,8 +251,8 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
               // Ya había respondido: el cambio se informa como rectificación.
               label: Text(
                 _sent.response != null
-                    ? 'Informar rectificación al coach y al colegio'
-                    : 'Enviar respuesta al coach y al colegio',
+                    ? 'Enviar rectificación'
+                    : 'Enviar respuesta',
               ),
             ),
             const SizedBox(height: 6),
@@ -261,7 +262,7 @@ class _CallupAnswerState extends ConsumerState<CallupAnswer> {
                         ? 'Elija cómo va y cómo regresa para poder enviar.'
                         : 'Elija si asiste o no para poder enviar.'
                   : _sent.response != null
-                  ? 'Cambió su respuesta: informe la rectificación.'
+                  ? 'Cambió su respuesta: envíe la rectificación.'
                   : 'Su respuesta todavía no se ha enviado.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: PpdColors.muted, fontSize: 13),

@@ -34,8 +34,8 @@ test('Evaluación del coach: radar 0–100 por deporte y se guarda', async ({ pa
   await expect(page.getByRole('img', { name: /Velocidad 85, Técnica 70/ })).toBeVisible()
 })
 
-test('Lesión: aviso urgente aun en borrador y «Padre enterado» con la hora', async ({ page }) => {
-  mockApi(page)
+test('Lesión en Asistencia es una ausencia justificada: sin aviso urgente ni «Padre enterado»', async ({ page }) => {
+  const api = mockApi(page)
   await entrar(page)
   // Entreno en borrador con dos convocados
   const id = await page.evaluate(async () => {
@@ -46,25 +46,12 @@ test('Lesión: aviso urgente aun en borrador y «Padre enterado» con la hora', 
     return (await r.json()).data.id
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=asistencia`)
-  const ana = page.getByRole('group', { name: 'Asistencia de Ana López' })
 
-  // Sin lesión, el borrador se guarda directo (sin confirmar)
-  await page.getByRole('group', { name: 'Asistencia de Luis Pérez' }).getByRole('button', { name: 'Asiste', exact: true }).click()
+  // En borrador se guarda directo, también con Lesión (no hay aviso urgente que confirmar)
+  await page.getByRole('group', { name: 'Asistencia de Ana López' }).getByRole('button', { name: 'Lesión', exact: true }).click()
   await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText(/^Asistencia guardada\./)).toBeVisible()
-
-  // Con lesión: confirma el aviso urgente aunque sea borrador
-  await ana.getByRole('button', { name: 'Lesión', exact: true }).click()
-  await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.getByText(/los padres de Ana recibirán un aviso urgente ahora mismo, aunque la actividad siga en borrador/)).toBeVisible()
-  await dialog.getByRole('button', { name: 'Enviar' }).click()
-  await expect(page.getByText('Se envió el aviso urgente de lesión a los padres de Ana.')).toBeVisible()
-  await expect(page.getByText('Aviso de lesión enviado · esperando «Enterado»')).toBeVisible()
-
-  // El padre toca «Enterado» en la App
-  await page.evaluate(async (eid) => { await fetch(`/api/__test/ack/${eid}/15`, { method: 'POST' }) }, id)
-  await page.reload()
-  await expect(page.getByText(/Padre enterado · 28 de nov\.?, 15:42/)).toBeVisible()
-  await expect(page.getByText('esperando «Enterado»')).toHaveCount(0)
+  expect(api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/attendance')).at(-1)!.body.records).toEqual([{ player_id: 15, status: 'injured' }])
+  await expect(page.getByText(/aviso urgente|Enterado/)).toHaveCount(0)
 })

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { mockApi } from './mockApi'
 
 test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven sus partidos, entrenos y equipos', async ({ page }) => {
-  mockApi(page)
+  const api = mockApi(page)
   // El coach tiene un equipo de la temporada actual y otro de la temporada 2025
   const soccer = { id: 1, code: 'soccer', name: 'Soccer' }
   await page.route((u) => u.pathname.endsWith('/api/pc/orgs/colegio-demo/teams'), (route) => route.fulfill({
@@ -43,6 +43,7 @@ test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven
   await expect(options.nth(1)).toContainText('2025')
   await expect(options.nth(1)).toContainText('Pasada')
   await options.nth(1).getByRole('button').click()
+  // Con la temporada pasada se piden sus eventos con season_id (v1.29), no por bloques de fechas
 
   // Inicio de la temporada pasada: aviso y lo que se jugó y entrenó
   await expect(page.getByText(/Está viendo la temporada 2025/)).toBeVisible()
@@ -50,6 +51,9 @@ test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven
   await expect(page.getByText(/Liceo Viejo/)).toBeVisible()
   await expect(page.getByRole('heading', { name: /Entrenos \(1\)/ })).toBeVisible()
   await expect(page.getByText(/Liceo Nuevo/)).toHaveCount(0)
+  const seasonCall = api.calls.find((c) => c.path.endsWith('/events') && c.query.get('season_id') === '2')
+  expect(seasonCall?.query.get('page')).toBe('1')
+  expect(api.calls.some((c) => c.path.endsWith('/seasons') && c.query.get('mine') === '1')).toBe(true)
 
   // Partidos: todos los de esa temporada, sin «Próximos/Anteriores» ni «Nuevo partido»
   await page.goto('/colegio-demo/partidos')

@@ -43,7 +43,8 @@ test('Sesión vencida: si la API responde 401, saca al login', async ({ page }) 
     status: 401, contentType: 'application/json',
     body: JSON.stringify({ error: { code: 'unauthenticated', message: 'Su sesión no es válida o expiró. Ingrese de nuevo.' } }),
   }))
-  await page.getByRole('navigation', { name: 'Accesos rápidos' }).getByRole('link', { name: 'Partidos' }).click()
+  // Al pedir algo (o si una consulta en segundo plano recibe el 401 antes) debe salir al login
+  await page.getByRole('navigation', { name: 'Accesos rápidos' }).getByRole('link', { name: 'Partidos' }).click({ timeout: 3000 }).catch(() => {})
   await expect(page).toHaveURL(/\/colegio-demo\/login$/)
   await expect(page.getByRole('button', { name: 'Ingresar' })).toBeVisible()
 })

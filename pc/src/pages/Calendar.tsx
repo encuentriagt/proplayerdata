@@ -12,6 +12,7 @@ import { useOrg } from '../lib/org'
 import { useEvents } from '../lib/queries'
 import { useSport } from '../lib/sport'
 import { SportSwitcher } from '../components/SportSwitcher'
+import { SeasonSwitcher } from '../components/SeasonSwitcher'
 import type { EventType, PcEvent } from '../lib/types'
 import { EventCard } from '../components/EventCard'
 import { TeamPicker } from '../components/TeamPicker'
@@ -24,8 +25,11 @@ export function Calendar() {
   const { slug } = useOrg()
   const [params, setParams] = useSearchParams()
   const view = (params.get('vista') as View) || (window.matchMedia?.('(min-width: 768px)').matches ? 'mes' : 'lista')
-  const anchor = params.get('fecha') ? parseISO(params.get('fecha')!) : nowGt()
   const type = (params.get('tipo') as EventType) || undefined
+  const sport = useSport()
+  // Temporada pasada: el calendario abre en su último mes (o en el primero si no tiene fin).
+  const pastEnd = sport.pastSeason ? (sport.season?.ends_on ?? sport.season?.starts_on) : null
+  const anchor = params.get('fecha') ? parseISO(params.get('fecha')!) : pastEnd ? parseISO(pastEnd) : nowGt()
 
   const set = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params)
@@ -39,7 +43,6 @@ export function Calendar() {
     return [startOfMonth(anchor), endOfMonth(anchor)]
   }, [view, anchor])
 
-  const sport = useSport()
   // Equipos elegidos: ?equipos=1,2 (o ?equipo=1 de los enlaces viejos). Vacío = todos los equipos del deporte.
   const teamIds = useMemo(() => {
     const raw = params.get('equipos') ?? params.get('equipo') ?? ''
@@ -49,11 +52,12 @@ export function Calendar() {
   const teamId = teamIds.length === 1 ? teamIds[0] : undefined
   const events = useEvents({ from: ymd(from), to: ymd(to), team_id: teamId, type, sport_id: sport.selected?.id ?? -1 })
   const shown = useMemo(() => {
-    const list = events.data ?? []
+    // Solo los equipos de la temporada elegida
+    const list = (events.data ?? []).filter((e) => sport.teamIds.has(e.team_id))
     if (teamIds.length < 2) return list
     const keep = new Set(teamIds)
     return list.filter((e) => keep.has(e.team_id))
-  }, [events.data, teamIds])
+  }, [events.data, teamIds, sport.teamIds])
   const teamColor = useMemo(() => new Map(sport.teams.map((t) => [t.id, t.color])), [sport.teams])
   const manyTeams = teamIds.length !== 1 && sport.teams.length > 1
 
@@ -69,6 +73,7 @@ export function Calendar() {
   return (
     <>
       <PageHeader title="Calendario" actions={<>
+        <SeasonSwitcher />
         <SportSwitcher />
         <Link to={`/${slug}/eventos/nuevo${teamId ? `?equipo=${teamId}` : ''}`} className="btn-primary"><Plus className="size-5" aria-hidden /> Nueva actividad</Link>
       </>} />

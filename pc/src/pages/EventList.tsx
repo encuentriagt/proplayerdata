@@ -9,6 +9,8 @@ import { capitalize, nowGt, toGt, ymd } from '../lib/dates'
 import { pcPath, useOrg } from '../lib/org'
 import { useSport } from '../lib/sport'
 import { SportSwitcher } from '../components/SportSwitcher'
+import { SeasonSwitcher } from '../components/SeasonSwitcher'
+import { useSeasonEvents } from '../lib/queries'
 import type { PcEvent } from '../lib/types'
 import { EventCard } from '../components/EventCard'
 import { Alert, Empty, ErrorAlert, PageHeader, Spinner } from '../components/ui'
@@ -57,12 +59,15 @@ export function EventList({ type }: { type: Kind }) {
     })),
   })
 
-  const loading = results.some((r) => r.isLoading)
-  const error = results.find((r) => r.isError)?.error
+  // Temporada pasada: todo lo de esa temporada (sus equipos y sus fechas), el más reciente primero.
+  const past = sport.pastSeason
+  const seasonQ = useSeasonEvents(sport.season, { type, sport_id: sport.selected?.id ?? -1 }, teamId ? new Set([teamId]) : sport.teamIds, past)
+  const loading = past ? seasonQ.isLoading : results.some((r) => r.isLoading)
+  const error = past ? seasonQ.error : results.find((r) => r.isError)?.error
   // Próximos: de hoy en adelante (incluye lo de hoy aunque ya haya pasado la hora). Anteriores: hasta ayer, el más reciente primero.
   const seen = new Set<number>()
-  const all = results.flatMap((r) => r.data ?? []).filter((e) => !seen.has(e.id) && seen.add(e.id))
-  const list = tab === 'proximos' ? all : [...all].sort((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
+  const all = past ? seasonQ.data : results.flatMap((r) => r.data ?? []).filter((e) => sport.teamIds.has(e.team_id) && !seen.has(e.id) && seen.add(e.id))
+  const list = tab === 'proximos' && !past ? all : [...all].sort((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
 
   // Agrupar por mes para que la lista se lea fácil; los borradores sin fecha, en "Sin fecha" (primero).
   const groups = new Map<string, { title: string; items: PcEvent[] }>()
@@ -73,27 +78,28 @@ export function EventList({ type }: { type: Kind }) {
     g.items.push(e)
     groups.set(k, g)
   })
-  const ordered = [...groups.entries()].sort(([a], [b]) => (tab === 'proximos' ? a.localeCompare(b) : a === '0000-sin-fecha' ? -1 : b.localeCompare(a)))
+  const ordered = [...groups.entries()].sort(([a], [b]) => (tab === 'proximos' && !past ? a.localeCompare(b) : a === '0000-sin-fecha' ? -1 : b.localeCompare(a)))
 
   const nuevoHref = `/${slug}/eventos/nuevo?tipo=${type}${teamId ? `&equipo=${teamId}` : ''}`
 
   return (
     <>
-      <PageHeader title={t.title} actions={
+      <PageHeader title={t.title} subtitle={past ? `Temporada ${sport.season?.name}` : undefined} actions={
         <>
+          <SeasonSwitcher />
           <SportSwitcher />
-          <Link to={nuevoHref} className="btn-primary"><Plus className="size-5" aria-hidden /> {t.nuevo}</Link>
+          {!past && <Link to={nuevoHref} className="btn-primary"><Plus className="size-5" aria-hidden /> {t.nuevo}</Link>}
         </>
       } />
 
       {created ? <div className="mb-4"><Alert tone="success">Se crearon {created} entrenos.</Alert></div> : null}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Periodo" className="grid w-full grid-cols-2 rounded-[12px] bg-[#e4e2e1] p-1 sm:w-80">
+        {!past && <div role="tablist" aria-label="Periodo" className="grid w-full grid-cols-2 rounded-[12px] bg-[#e4e2e1] p-1 sm:w-80">
           {([['proximos', 'Próximos'], ['anteriores', 'Anteriores']] as const).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => set('ver', k === 'proximos' ? undefined : k)}
               className={`min-h-10 rounded-[9px] px-4 font-semibold ${tab === k ? 'bg-surface text-ink shadow-sm' : 'text-muted'}`}>{label}</button>
           ))}
-        </div>
+        </div>}
         <select className="input min-h-11 w-full sm:ml-auto sm:w-64" aria-label="Filtrar por equipo" value={teamId ?? ''}
           onChange={(e) => set('equipo', e.target.value || undefined)}>
           <option value="">Todos los equipos</option>
@@ -103,8 +109,8 @@ export function EventList({ type }: { type: Kind }) {
 
       {error ? <ErrorAlert error={error} /> : loading && !all.length ? <Spinner /> : !list.length ? (
         <Empty>
-          {tab === 'proximos' ? t.ninguno : t.ningunoAntes}{' '}
-          {tab === 'proximos' && <Link to={nuevoHref} className="font-semibold text-org-accent underline">{t.nuevo}</Link>}
+          {past ? `No hay ${t.title.toLowerCase()} en la temporada ${sport.season?.name}.` : tab === 'proximos' ? t.ninguno : t.ningunoAntes}{' '}
+          {tab === 'proximos' && !past && <Link to={nuevoHref} className="font-semibold text-org-accent underline">{t.nuevo}</Link>}
         </Empty>
       ) : (
         <div className="space-y-5">
@@ -117,7 +123,7 @@ export function EventList({ type }: { type: Kind }) {
         </div>
       )}
 
-      {tab === 'anteriores' && !error && (
+      {tab === 'anteriores' && !past && !error && (
         <div className="mt-4 text-center">
           <button className="btn-secondary" disabled={loading} onClick={() => setBlocks((b) => b + 1)}>
             {loading ? 'Cargando…' : 'Ver más antiguos'}

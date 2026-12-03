@@ -6,6 +6,7 @@ import { useOrg } from '../lib/org'
 import { useTeams } from '../lib/queries'
 import { useSport } from '../lib/sport'
 import { SportSwitcher } from '../components/SportSwitcher'
+import { SeasonSwitcher } from '../components/SeasonSwitcher'
 import { Empty, ErrorAlert, PageHeader, Spinner } from '../components/ui'
 
 export function Teams() {
@@ -17,6 +18,7 @@ export function Teams() {
   return (
     <>
       <PageHeader title="Equipos" actions={<>
+        <SeasonSwitcher />
         <SportSwitcher />
         {sport.selected && <Link to={`/${slug}/posiciones`} className="btn-secondary"><ListOrdered className="size-5" aria-hidden /> Posiciones</Link>}
         {canCreate && <Link to={`/${slug}/admin/equipos`} className="btn-primary"><Plus className="size-5" aria-hidden /> Crear o administrar equipos</Link>}

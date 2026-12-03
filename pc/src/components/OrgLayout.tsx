@@ -76,9 +76,9 @@ export function OrgLayout() {
       <a href="#contenido" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:p-2">
         Saltar al contenido
       </a>
-      <div className={`min-h-dvh lg:grid ${wide ? 'lg:grid-cols-[16rem_1fr]' : 'lg:grid-cols-[4.5rem_1fr]'}`}>
+      <div className={`min-h-dvh print:block lg:grid ${wide ? 'lg:grid-cols-[16rem_1fr]' : 'lg:grid-cols-[4.5rem_1fr]'}`}>
         {/* Celular: barra con el color del colegio, menú a la izquierda e iniciales del usuario a la derecha */}
-        <header className="sticky top-0 z-30 flex items-center gap-3 bg-org px-4 py-3 text-on-org lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center gap-3 bg-org px-4 py-3 text-on-org print:hidden lg:hidden">
           <button className="-ml-1 rounded-[10px] p-2 hover:bg-black/10" aria-label={open ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             {open ? <X aria-hidden /> : <Menu aria-hidden />}
           </button>
@@ -92,7 +92,7 @@ export function OrgLayout() {
         </header>
 
         {/* Menú lateral blanco (256 px en escritorio; en celular se abre con el botón) */}
-        <aside id="menu-lateral" className={`${open ? 'flex' : 'hidden'} fixed inset-x-0 top-[60px] bottom-0 z-20 flex-col overflow-y-auto bg-surface lg:sticky lg:top-0 lg:flex lg:h-dvh lg:border-r lg:border-line`}>
+        <aside id="menu-lateral" className={`print:hidden ${open ? 'flex' : 'hidden'} fixed inset-x-0 top-[60px] bottom-0 z-20 flex-col overflow-y-auto bg-surface lg:sticky lg:top-0 lg:flex lg:h-dvh lg:border-r lg:border-line`}>
           <div className={`hidden items-center pt-5 pb-3 lg:flex ${wide ? 'gap-2 pr-2 pl-5' : 'flex-col gap-3 px-2'}`}>
             <Link to={`/${slug}`} className="flex min-w-0 flex-1 items-center gap-3" aria-label={`${branding.data.name}, ir al inicio`} title={wide ? undefined : branding.data.name}>
               <OrgLogo org={branding.data} size={40} />
@@ -150,7 +150,7 @@ export function OrgLayout() {
             <BackLink />
             <MenuWideContext.Provider value={wide}><WithSport slug={slug}><Outlet /></WithSport></MenuWideContext.Provider>
           </main>
-          <footer className="px-4 py-5 text-center lg:hidden"><PoweredBy /></footer>
+          <footer className="px-4 py-5 text-center print:hidden lg:hidden"><PoweredBy /></footer>
         </div>
       </div>
     </OrgContext.Provider>

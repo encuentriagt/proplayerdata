@@ -10,6 +10,12 @@ const PERMS = {
 } as const
 const LABEL = { coach: 'Coach', director: 'Director técnico', org_admin: 'Administrador' } as const
 
+const SEASONS = [
+  { id: 1, name: '2026-2027', starts_on: '2026-07-01', ends_on: '2027-06-30', is_current: true },
+  { id: 2, name: '2025', starts_on: '2025-01-15', ends_on: '2025-10-31', is_current: false },
+  { id: 3, name: '2030', starts_on: '2030-01-15', ends_on: '2030-10-31', is_current: false },
+]
+
 export function mockApi(page: Page, role: MockRole = 'coach') {
   const org = {
     name: 'Colegio Demo ppd', slug: 'colegio-demo', type: 'school', active: true,
@@ -155,11 +161,10 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       if (a && b && b < a) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'validation_failed', message: 'La fecha de fin debe ser posterior al inicio.' } }) })
       return ok(route, cycleOf(a, b))
     }
-    if (pc === 'seasons') return ok(route, [
-      { id: 1, name: '2026-2027', starts_on: '2026-07-01', ends_on: '2027-06-30', is_current: true },
-      { id: 2, name: '2025', starts_on: '2025-01-15', ends_on: '2025-10-31', is_current: false },
-      { id: 3, name: '2030', starts_on: '2030-01-15', ends_on: '2030-10-31', is_current: false },
-    ].map((s) => ({ ...s, ...cycleOf(s.starts_on, s.ends_on) })))
+    if (pc === 'seasons') return ok(route, SEASONS
+      // v1.29: ?mine=1 → la actual primero y las que ya empezaron (en la API: solo donde tiene o tuvo equipos)
+      .filter((x) => url.searchParams.get('mine') !== '1' || x.is_current || x.starts_on <= new Date().toISOString().slice(0, 10))
+      .map((x) => ({ ...x, ...cycleOf(x.starts_on, x.ends_on) })))
     if (pc === 'invitations' && method === 'GET') return ok(route, [])
     if (pc === 'events' && method === 'GET') {
       const list = Object.values(events).map(({ sport: _s, callups, attendance, lineup, actions, player_stats, ...e }) => e)
@@ -174,6 +179,13 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         const sportOf = (tid: number) => (tid === 2 ? 2 : 1)
         const base = (e: any) => (!q.get('type') || e.type === q.get('type')) && (!q.get('team_id') || String(e.team_id) === q.get('team_id'))
           && (!q.get('sport_id') || String(sportOf(e.team_id)) === q.get('sport_id'))
+        // v1.29: ?season_id= → todos los eventos con fecha de esa temporada (por fechas de la temporada), más recientes primero, en páginas
+        if (q.get('season_id')) {
+          const se = SEASONS.find((x) => String(x.id) === q.get('season_id'))
+          const inSeason = (e: any) => !!e.starts_at && !!se && day(e.starts_at) >= se.starts_on && day(e.starts_at) <= se.ends_on
+          const all = list.filter((e: any) => base(e) && inSeason(e)).sort((a: any, b: any) => b.starts_at.localeCompare(a.starts_at))
+          return ok(route, all, 200, { page: Number(q.get('page') ?? 1), last_page: 1, total: all.length })
+        }
         return ok(route, list.filter((e: any) => base(e) && !!e.starts_at && (!from || day(e.starts_at) >= from) && (!to || day(e.starts_at) <= to)))
       }
       if (q.get('pending_sheet') === '1') {

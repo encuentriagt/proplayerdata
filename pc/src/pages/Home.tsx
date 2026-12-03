@@ -128,8 +128,7 @@ function PastSeason() {
         <p><strong>Está viendo la temporada {season?.name}</strong>{period && ` (${period})`}. Partidos, entrenos, calendario y equipos muestran los de esa temporada.</p>
         {current && <button className="btn-secondary min-h-10 text-sm" onClick={() => selectSeason(current.id)}>Volver a la actual ({current.name})</button>}
       </div>
-      {!q.hasDates ? <Empty>Esta temporada no tiene fechas de inicio y fin; pídale al administrador que las complete para ver su historial.</Empty>
-        : q.isLoading ? <Spinner /> : q.error ? <ErrorAlert error={q.error} /> : (
+      {q.isLoading ? <Spinner /> : q.error ? <ErrorAlert error={q.error} /> : (
         <div className="grid gap-8 lg:grid-cols-2">
           <section aria-labelledby="ps-m" className="min-w-0">
             <h2 id="ps-m" className="title mb-3 flex items-center gap-2 text-2xl">Partidos <span className="font-sans text-base not-italic text-muted">({matches.length})</span></h2>

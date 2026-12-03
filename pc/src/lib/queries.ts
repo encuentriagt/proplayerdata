@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { ApiError, newIdempotencyKey, request, requestIdempotent, type RequestOptions } from './api'
 import { pcPath, useOrg } from './org'
@@ -44,31 +44,32 @@ export function useSeasons() {
 }
 
 /**
- * Todos los eventos de una temporada (pasada) de los equipos indicados. La API acepta hasta 120 días por llamada:
- * se piden bloques de 119 días entre el inicio y el fin de la temporada (o hoy, si aún no termina).
+ * Todos los eventos con fecha de una temporada (API v1.29: `events?season_id=`, sin límite de días, de 500 en 500).
+ * Se filtran además por los equipos indicados (los de la temporada y el deporte elegidos).
  */
 export function useSeasonEvents(season: Season | null, params: { type?: EventType; sport_id?: number }, teamIds: Set<number>, enabled = true) {
   const { slug, path } = usePc()
-  const today = new Date().toISOString().slice(0, 10)
-  const start = season?.starts_on ?? null
-  const end = season?.ends_on && season.ends_on < today ? season.ends_on : today
-  const ranges: [string, string][] = []
-  if (start) {
-    for (let from = new Date(`${start}T12:00:00`); from.toISOString().slice(0, 10) <= end; from = new Date(from.getTime() + 119 * 864e5)) {
-      const to = new Date(from.getTime() + 118 * 864e5).toISOString().slice(0, 10)
-      ranges.push([from.toISOString().slice(0, 10), to < end ? to : end])
-    }
-  }
-  const results = useQueries({
-    queries: ranges.map(([from, to]) => {
-      const query = { ...params, from, to }
-      return { queryKey: [slug, 'events', query], queryFn: async () => (await request<PcEvent[]>(path('events'), { query })).data, enabled: enabled && !!season }
-    }),
+  const q = useQuery({
+    queryKey: [slug, 'events', 'season', season?.id, params],
+    queryFn: async () => {
+      const all: PcEvent[] = []
+      for (let page = 1; ; page++) {
+        const r = await request<PcEvent[], { page?: number; last_page?: number }>(path('events'), { query: { ...params, season_id: season!.id, page } })
+        all.push(...r.data)
+        if (!r.meta?.last_page || page >= r.meta.last_page) break
+      }
+      return all
+    },
+    enabled: enabled && !!season,
   })
-  const seen = new Set<number>()
-  const data = results.flatMap((r) => r.data ?? []).filter((e) => teamIds.has(e.team_id) && !seen.has(e.id) && seen.add(e.id))
-    .sort((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
-  return { data, isLoading: results.some((r) => r.isLoading), error: results.find((r) => r.isError)?.error ?? null, hasDates: !!start }
+  const data = (q.data ?? []).filter((e) => teamIds.has(e.team_id)).sort((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
+  return { data, isLoading: q.isLoading, error: q.error, hasDates: true }
+}
+
+/** Temporadas del miembro (v1.29): la actual y las que tiene o tuvo equipos, sin las futuras. */
+export function useMySeasons() {
+  const { slug, path } = usePc()
+  return useQuery({ queryKey: [slug, 'seasons', 'mine'], queryFn: async () => (await request<Season[]>(path('seasons'), { query: { mine: 1 } })).data })
 }
 
 /** Vista previa del ciclo al elegir las fechas de una temporada (antes de guardar). */

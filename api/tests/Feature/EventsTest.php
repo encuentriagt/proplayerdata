@@ -81,6 +81,45 @@ class EventsTest extends TestCase
         $this->assertSame(0, UserNotification::where('user_id', $papa->id)->count());
     }
 
+    public function test_reporte_de_asistencia_por_coach(): void
+    {
+        ['org' => $org, 'team' => $team, 'otro' => $otro, 'coach' => $coach, 'ana' => $ana, 'beto' => $beto] = $this->setupTeam();
+        $admin = $this->member($org, 'admin@x.test', 'org_admin');
+        $mk = fn ($t, $when, $extra = []) => \App\Models\Event::forceCreate($extra + ['organization_id' => $org->id, 'team_id' => $t->id, 'type' => 'match',
+            'starts_at' => $when, 'opponent_name' => 'X', 'status' => 'scheduled', 'published_at' => now()])->id;
+        $call = fn ($e, $pids) => collect($pids)->each(fn ($p) => \App\Models\EventCallup::create(['event_id' => $e, 'player_id' => $p, 'status' => 'called']));
+        $mark = fn ($e, $p) => \App\Models\Attendance::create(['event_id' => $e, 'player_id' => $p, 'status' => 'present']);
+
+        $done = $mk($team, now()->subDays(5));
+        $call($done, [$ana->id, $beto->id]);
+        $mark($done, $ana->id);
+        $mark($done, $beto->id);
+        $partial = $mk($team, now()->subDays(4), ['type' => 'training']);
+        $call($partial, [$ana->id, $beto->id]);
+        $mark($partial, $ana->id);
+        $missing = $mk($team, now()->subDays(3));
+        $call($missing, [$ana->id]);
+        $sinConv = $mk($team, now()->subDays(2));
+        $mk($team, now()->addDays(2));                              // futuro: no cuenta
+        $mk($team, now()->subDays(2), ['published_at' => null]);    // borrador: no cuenta
+        $mk($team, now()->subDays(2), ['status' => 'cancelled']);   // cancelado: no cuenta
+        $mk($otro, now()->subDays(1));                              // equipo sin coach: cuenta, sin coach
+
+        $q = $this->base.'/reports/attendance?from='.now()->subDays(30)->toDateString().'&to='.now()->toDateString();
+        $this->as($coach)->getJson($q)->assertForbidden();
+        $r = $this->as($admin)->getJson($q)->assertOk();
+        $r->assertJsonPath('data.totals', ['events' => 5, 'done' => 3, 'partial' => 1, 'missing' => 1, 'percent' => 60]);
+        $r->assertJsonPath('data.coaches.0.user_id', $coach->id)->assertJsonPath('data.coaches.0.events', 4)
+            ->assertJsonPath('data.coaches.0.done', 2)->assertJsonPath('data.coaches.0.percent', 50)->assertJsonPath('data.coaches.0.teams.0.name', 'Sub-12');
+        $ev = collect($r->json('data.events'))->keyBy('id');
+        $this->assertSame(['partial', 1, 2], [$ev[$partial]['status'], $ev[$partial]['marked'], $ev[$partial]['called']]);
+        $this->assertSame('missing', $ev[$missing]['status']);
+        $this->assertSame('done', $ev[$sinConv]['status']);
+        $this->assertSame([$coach->id], $ev[$done]['coach_ids']);
+        $this->as($admin)->getJson($q.'&type=training')->assertJsonPath('data.totals.events', 1);
+        $this->as($admin)->getJson($this->base.'/access')->assertJsonPath('data.permissions.view_reports', true);
+    }
+
     public function test_coach_crea_y_ve_solo_eventos_de_sus_equipos(): void
     {
         ['coach' => $coach, 'team' => $team, 'otro' => $otro] = $this->setupTeam();

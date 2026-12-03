@@ -144,6 +144,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::post('players/{player}/reports', [\App\Http\Controllers\Pc\ReportController::class, 'storeForPlayer'])->middleware(['idempotent', 'throttle:invites']);
         Route::post('teams/{team}/reports', [\App\Http\Controllers\Pc\ReportController::class, 'storeForTeam'])->middleware(['idempotent', 'throttle:invites']);
         Route::delete('reports/{id}', [\App\Http\Controllers\Pc\ReportController::class, 'destroy'])->whereNumber('id');
+        Route::get('reports/attendance', \App\Http\Controllers\Pc\AttendanceReportController::class);
         Route::get('players/{player}/evaluation', [\App\Http\Controllers\Pc\EvaluationController::class, 'show']);
         Route::put('players/{player}/evaluation', [\App\Http\Controllers\Pc\EvaluationController::class, 'update'])->middleware('idempotent');
         Route::patch('players/{player}', [PlayerController::class, 'update']);

@@ -233,6 +233,7 @@ final class OrgAccess
             'manage_seasons' => $this->isAdmin(),
             'manage_plans' => $this->isAdmin(),
             'manage_sports' => $this->isAdmin(),
+            'view_reports' => $this->isAdmin() || $this->isDirector(), // director: solo equipos de su alcance
             'staff_alerts' => $this->isAdmin(), // puede activar avisos opcionales (partido publicado)
             'manage_positions' => $this->visibleSportIds(),
             'manage_branding' => $this->isAdmin() && $this->organization->branding_editable_by_org,

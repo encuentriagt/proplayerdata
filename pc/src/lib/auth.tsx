@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { onUnauthorized, request } from './api'
 import { clearToken, getToken, setToken } from './session'
@@ -17,7 +17,10 @@ const AuthContext = createContext<AuthValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
-  const hasToken = !!getToken()
+  // El token como estado: al cerrar sesión (o si la API dice 401) todas las pantallas se enteran al instante
+  // y vuelven al login. Antes se leía del almacenamiento y la sesión vieja seguía en memoria.
+  const [token, setTokenState] = useState<string | null>(getToken)
+  const hasToken = !!token
 
   const me = useQuery({
     queryKey: ['me'],
@@ -30,11 +33,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onUnauthorized(() => {
+        // Sesión vencida o cerrada en otro lado: fuera (el token ya lo borró api.ts).
+        setTokenState(null)
         qc.setQueryData(['me'], null)
         qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'branding' })
       }),
     [qc],
   )
+
+  // Si se cierra sesión en otra pestaña (o se inicia con otra cuenta), esta pestaña se entera.
+  useEffect(() => {
+    const sync = () => setTokenState(getToken())
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
 
   const login = useCallback(
     async (email: string, password: string, remember: boolean) => {
@@ -47,23 +59,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setToken(res.data.token, remember)
       const { user, memberships, is_guardian } = res.data
       qc.setQueryData<Session>(['me'], { user, memberships, is_guardian })
+      setTokenState(res.data.token)
       return res.data
     },
     [qc],
   )
 
   const logout = useCallback(async () => {
-    try {
-      await request('auth/logout', { method: 'POST' })
-    } catch {
-      /* se cierra igual en el navegador */
-    }
+    // Se avisa a la API (el token se toma al llamar) y se sale de inmediato, sin esperar la respuesta.
+    void request('auth/logout', { method: 'POST' }).catch(() => { /* se cierra igual en el navegador */ })
     clearToken()
-    qc.clear()
+    setTokenState(null)
+    qc.setQueryData(['me'], null)
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'branding' && q.queryKey[0] !== 'me' })
   }, [qc])
 
   const value = useMemo<AuthValue>(() => {
-    const session = getToken() ? (me.data ?? null) : null
+    const session = token ? (me.data ?? null) : null
     return {
       session,
       loading: hasToken && me.isLoading,
@@ -72,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refresh: () => me.refetch(),
       membershipsFor: (slug) => session?.memberships.filter((m) => m.organization.slug === slug) ?? [],
     }
-  }, [me, hasToken, login, logout])
+  }, [me, token, hasToken, login, logout])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

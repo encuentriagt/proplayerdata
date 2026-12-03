@@ -18,7 +18,7 @@ export function BackLink() {
   const parts = location.pathname.split('/').filter(Boolean).slice(1) // sin el slug
   if (parts.length === 0) return null
 
-  const cls = 'mb-2 -ml-1 inline-flex min-h-11 items-center gap-1 rounded-[10px] pr-3 font-semibold text-org-accent hover:underline'
+  const cls = 'print:hidden mb-2 -ml-1 inline-flex min-h-11 items-center gap-1 rounded-[10px] pr-3 font-semibold text-org-accent hover:underline'
   const isSection = parts.length === 1 || parts[0] === 'admin'
   // Posiciones se abre desde Equipos: vuelve allí.
   if (parts[0] === 'posiciones') {

@@ -4,7 +4,7 @@ import { ApiError, newIdempotencyKey, request, requestIdempotent, type RequestOp
 import { pcPath, useOrg } from './org'
 import type {
   EventDetail, EventType, Invitation, Position, StatType, Member, PcEvent, PlanGrant, PlanUsage, Player, PlayerDetail,
-  RosterEntry, Season, Sport, Team, TeamDetail, SeasonCycleInfo, Evaluation, PlayerReport,
+  RosterEntry, Season, Sport, Team, TeamDetail, SeasonCycleInfo, Evaluation, PlayerReport, AttendanceReport,
 } from './types'
 
 export interface Paged<T> { data: T[]; meta: { current_page: number; last_page: number; total: number } }
@@ -167,6 +167,16 @@ export function usePlayerReports(id: number | undefined) {
     // La url firmada vence a los 15 min: volver a pedir la lista antes.
     staleTime: 5 * 60_000,
     refetchInterval: 10 * 60_000,
+  })
+}
+
+/** Dashboard del admin: asistencia registrada y publicada por coach en un periodo (actividades ya jugadas). */
+export function useAttendanceReport(params: { from: string; to: string; type?: EventType; sport_id?: number }) {
+  const { slug, path } = usePc()
+  return useQuery({
+    queryKey: [slug, 'reports', 'attendance', params],
+    queryFn: async () => (await request<AttendanceReport>(path('reports/attendance'), { query: { ...params } })).data,
+    enabled: !!params.from && !!params.to,
   })
 }
 

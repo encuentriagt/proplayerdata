@@ -31,6 +31,7 @@ const AdminPlans = lazy(() => import('./pages/admin/Plans').then((m) => ({ defau
 const AdminBranding = lazy(() => import('./pages/admin/Branding').then((m) => ({ default: m.AdminBranding })))
 const AdminInvitations = lazy(() => import('./pages/admin/Invitations').then((m) => ({ default: m.AdminInvitations })))
 const AdminSports = lazy(() => import('./pages/admin/Sports').then((m) => ({ default: m.AdminSports })))
+const AdminDashboard = lazy(() => import('./pages/admin/Dashboard').then((m) => ({ default: m.AdminDashboard })))
 
 export function App() {
   return (
@@ -56,6 +57,7 @@ export function App() {
         <Route path="jugadores/:id" element={<PlayerDetailPage />} />
         <Route path="admin" element={<RequireAdminArea><Suspense fallback={<Spinner />}><AdminLayout /></Suspense></RequireAdminArea>}>
           <Route index element={<AdminIndex />} />
+          <Route path="dashboard" element={<ReportsGuard><AdminDashboard /></ReportsGuard>} />
           <Route path="miembros" element={<Guard k="manage_members"><AdminMembers /></Guard>} />
           <Route path="deportes" element={<Guard k="manage_sports"><AdminSports /></Guard>} />
           <Route path="equipos" element={<AdminTeams />} />
@@ -68,6 +70,11 @@ export function App() {
       </Route>
     </Routes>
   )
+}
+
+function ReportsGuard({ children }: { children: React.ReactNode }) {
+  const { can } = useOrg()
+  return <RequirePermission allowed={can.view_reports ?? can.manage_seasons}>{children}</RequirePermission>
 }
 
 type BoolPerm = 'manage_members' | 'manage_seasons' | 'manage_plans' | 'manage_branding' | 'manage_sports'

@@ -39,6 +39,8 @@ export interface OrgPermissions {
   /** Solo admin: registrar jugador sin equipo. */
   create_players_without_team: boolean
   director_scope: { sport_ids: number[]; team_ids: number[] } | null
+  /** Ver el dashboard de reportes (pedido al backend; si no viene, se usa manage_seasons = admin). */
+  view_reports?: boolean
 }
 
 export interface Membership {
@@ -311,4 +313,36 @@ export interface PublicInvitation {
   user_exists: boolean
   player_first_name: string | null
   organization: Branding
+}
+
+/** Reporte de asistencia registrada por coach (dashboard del admin; pedido al backend). */
+export type AttendanceReportStatus = 'done' | 'partial' | 'missing'
+export interface AttendanceReportCoach {
+  user_id: number
+  name: string
+  teams: { id: number; name: string }[]
+  events: number
+  done: number
+  partial: number
+  missing: number
+  /** % de actividades con asistencia completa (0–100). */
+  percent: number
+}
+export interface AttendanceReportEvent {
+  id: number
+  type: EventType
+  starts_at: string
+  display_title: string
+  team: { id: number; name: string }
+  coach_ids: number[]
+  /** Convocados y cuántos tienen marca de asistencia. */
+  called: number
+  marked: number
+  status: AttendanceReportStatus
+}
+export interface AttendanceReport {
+  period: { from: string; to: string }
+  totals: { events: number; done: number; partial: number; missing: number; percent: number }
+  coaches: AttendanceReportCoach[]
+  events: AttendanceReportEvent[]
 }

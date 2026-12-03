@@ -160,6 +160,29 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       { id: 2, name: '2025', starts_on: '2025-01-15', ends_on: '2025-10-31', is_current: false },
       { id: 3, name: '2030', starts_on: '2030-01-15', ends_on: '2030-10-31', is_current: false },
     ].map((s) => ({ ...s, ...cycleOf(s.starts_on, s.ends_on) })))
+    // Dashboard: asistencia registrada por coach (pedido al backend)
+    if (pc === 'reports/attendance') {
+      if (role === 'coach') return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'forbidden', message: 'Sin permiso.' } }) })
+      const q = url.searchParams
+      const from = q.get('from')!, to = q.get('to')!, type = q.get('type')
+      const coachOf: Record<number, { user_id: number; name: string }> = { 1: { user_id: 2, name: 'Carlos Coach' }, 2: { user_id: 4, name: 'Bea Básquet' } }
+      const teamName = (id: number) => [team, basket].find((t) => t.id === id)?.name ?? `Equipo ${id}`
+      const list = Object.values(events).filter((e: any) => !e.is_draft && e.status !== 'cancelled' && e.starts_at && new Date(e.starts_at).getTime() <= Date.now()
+        && e.starts_at.slice(0, 10) >= from && e.starts_at.slice(0, 10) <= to && (!type || e.type === type))
+        .map((e: any) => {
+          const called = e.callups.filter((c: any) => c.status === 'called').map((c: any) => c.player_id)
+          const marked = e.attendance.filter((a: any) => called.includes(a.player_id)).length
+          const status = marked === 0 ? 'missing' : marked < called.length ? 'partial' : 'done'
+          return { id: e.id, type: e.type, starts_at: e.starts_at, display_title: e.display_title, team: { id: e.team_id, name: teamName(e.team_id) }, coach_ids: coachOf[e.team_id] ? [coachOf[e.team_id].user_id] : [], called: called.length, marked, status }
+        })
+      const count = (xs: any[], st: string) => xs.filter((x) => x.status === st).length
+      const pct = (xs: any[]) => (xs.length ? Math.round((count(xs, 'done') / xs.length) * 100) : 100)
+      const coaches = Object.entries(coachOf).map(([tid, c]) => {
+        const xs = list.filter((x) => x.team.id === Number(tid))
+        return { ...c, teams: [{ id: Number(tid), name: teamName(Number(tid)) }], events: xs.length, done: count(xs, 'done'), partial: count(xs, 'partial'), missing: count(xs, 'missing'), percent: pct(xs) }
+      }).filter((c) => c.events > 0)
+      return ok(route, { period: { from, to }, totals: { events: list.length, done: count(list, 'done'), partial: count(list, 'partial'), missing: count(list, 'missing'), percent: pct(list) }, coaches, events: list })
+    }
     if (pc === 'invitations' && method === 'GET') return ok(route, [])
     if (pc === 'events' && method === 'GET') {
       const list = Object.values(events).map(({ sport: _s, callups, attendance, lineup, actions, player_stats, ...e }) => e)

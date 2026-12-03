@@ -11,7 +11,8 @@ import { Empty, ErrorAlert, Spinner } from '../../components/ui'
 type Period = 'season' | 'month' | 'last30' | 'custom'
 type Kind = EventType | 'all'
 
-const KIND_LABEL: Record<Kind, string> = { match: 'Partidos', training: 'Entrenos', other: 'Otras', all: 'Todas las actividades' }
+// «Todas» = partidos y entrenos (las actividades de tipo «otra» no cuentan en el reporte).
+const KIND_LABEL: Record<Kind, string> = { match: 'Partidos', training: 'Entrenos', other: 'Otras', all: 'Partidos y entrenos' }
 const day = (d: string) => fmt(`${d}T12:00:00-06:00`, "d 'de' MMM yyyy")
 
 /**
@@ -41,7 +42,10 @@ export function AdminDashboard() {
     return { from: ymd(addDays(nowGt(), -30)), to: today }
   }, [period, custom, current, today])
 
-  const report = useAttendanceReport({ ...range, type: kind === 'all' ? undefined : kind, sport_id: sportId || undefined })
+  // La API acepta hasta 400 días (una temporada completa); con fechas a elegir se avisa antes de pedir.
+  const days = Math.round((Date.parse(`${range.to}T12:00:00Z`) - Date.parse(`${range.from}T12:00:00Z`)) / 864e5)
+  const tooLong = days > 400
+  const report = useAttendanceReport({ from: tooLong ? '' : range.from, to: range.to, type: kind === 'all' ? undefined : kind, sport_id: sportId || undefined })
 
   // «Descargar PDF»: se abren todos los pendientes y se usa la impresión del navegador (Guardar como PDF).
   useEffect(() => {
@@ -100,7 +104,7 @@ export function AdminDashboard() {
           <select className="input min-h-11" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
             <option value="match">Partidos</option>
             <option value="training">Entrenos</option>
-            <option value="all">Todas</option>
+            <option value="all">Partidos y entrenos</option>
           </select>
         </label>
         {(sports.data?.length ?? 0) > 1 && (
@@ -117,8 +121,9 @@ export function AdminDashboard() {
         </button>
       </div>
       <p className="text-sm text-muted print:hidden">{periodText}</p>
+      {tooLong && <p className="text-sm text-err print:hidden">El periodo puede ser de hasta 400 días (una temporada completa). Acorte las fechas.</p>}
 
-      {report.isLoading ? <Spinner /> : report.isError ? <ErrorAlert error={report.error} /> : !data ? null : (
+      {tooLong ? null : report.isLoading ? <Spinner /> : report.isError ? <ErrorAlert error={report.error} /> : !data ? null : (
         <>
           {/* Totales */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

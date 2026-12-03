@@ -46,6 +46,14 @@ test('Dashboard del admin: cuántos partidos tienen la asistencia publicada, cu�
   await expect(pendientes.getByText('Incompleta · 1 de 2')).toBeVisible()
   await expect(pendientes.getByRole('link', { name: /Liceo Tres/ })).toHaveAttribute('href', /\/eventos\/\d+\?tab=asistencia$/)
 
+  // Fechas a elegir: más de 400 días no se pide (la API lo rechaza)
+  const llamadas = api.calls.filter((c) => c.path.endsWith('/reports/attendance')).length
+  await page.getByLabel('Periodo').selectOption('custom')
+  await page.getByLabel('Desde').fill('2025-01-01')
+  await expect(page.getByText(/hasta 400 días/)).toBeVisible()
+  expect(api.calls.filter((c) => c.path.endsWith('/reports/attendance')).length).toBe(llamadas)
+  await page.getByLabel('Periodo').selectOption('last30')
+
   // Descargar PDF: abre la impresión del navegador con todo desplegado
   await page.evaluate(() => { (window as unknown as { printed: number }).printed = 0; window.print = () => { (window as unknown as { printed: number }).printed++ } })
   await page.getByRole('button', { name: 'Descargar PDF' }).click()

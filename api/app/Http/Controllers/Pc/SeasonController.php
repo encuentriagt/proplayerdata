@@ -13,9 +13,18 @@ use Illuminate\Support\Facades\DB;
 
 class SeasonController extends Controller
 {
-    public function index(Organization $organization): JsonResponse
+    /** ?mine=1: la actual y las temporadas donde el miembro tiene o tuvo equipos (sin futuras); la actual primero. */
+    public function index(Request $request, Organization $organization, OrgAccess $access): JsonResponse
     {
-        return response()->json(['data' => $organization->seasons()->orderByDesc('starts_on')->get()->map->payload()]);
+        $q = $organization->seasons();
+        if ($request->boolean('mine')) {
+            $mine = \App\Models\Team::whereIn('id', $access->teamIds() ?: [0])->whereNotNull('season_id')->pluck('season_id');
+            $q->where(fn ($w) => $w->where('is_current', true)
+                ->orWhere(fn ($x) => $x->whereIn('id', $mine)->where('starts_on', '<=', today())));
+            $q->orderByDesc('is_current');
+        }
+
+        return response()->json(['data' => $q->orderByDesc('starts_on')->get()->map->payload()]);
     }
 
     /** Vista previa para el formulario: el ciclo y el mensaje al elegir las fechas (misma regla que al guardar). */

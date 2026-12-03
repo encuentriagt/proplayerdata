@@ -15,12 +15,23 @@ final class EventNotifier
 {
     public function __construct(private NotificationService $notifications) {}
 
+    /** Equipo de una temporada ya terminada: se corrige sin avisar a nadie (partidos de hace meses). */
+    private function seasonClosed(Event $event): bool
+    {
+        $season = $event->team?->season;
+
+        return $season !== null && ! $season->is_current && $season->ends_on !== null && $season->ends_on->lt(today());
+    }
+
     /**
      * Convocatoria: un aviso por padre y partido. Si dos hijos suyos quedan convocados al mismo partido,
      * recibe UN aviso con ambos nombres. Cada hijo se avisa una sola vez por partido.
      */
     public function callups(Event $event, array $playerIds): void
     {
+        if ($this->seasonClosed($event)) {
+            return; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team');
         $players = Player::whereIn('id', $playerIds)->get()->keyBy('id');
         $byGuardian = GuardianPlayer::whereIn('player_id', $players->keys())
@@ -60,6 +71,9 @@ final class EventNotifier
      */
     public function trainingsScheduled(\Illuminate\Support\Collection $events, array $playerIds, string $refKey): int
     {
+        if ($events->isNotEmpty() && $this->seasonClosed($events->first())) {
+            return 0;
+        }
         $events = $events->sortBy('starts_at')->values();
         $first = $events->first();
         if (! $first || ! $playerIds) {
@@ -101,6 +115,9 @@ final class EventNotifier
      */
     public function liveScore(Event $event, string $side, ?int $scorerId): int
     {
+        if ($this->seasonClosed($event)) {
+            return 0; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team');
         $called = \App\Models\EventCallup::where('event_id', $event->id)->called()->pluck('player_id')->map(fn ($i) => (int) $i)->all();
         if (! $called) {
@@ -132,6 +149,9 @@ final class EventNotifier
      */
     public function lineup(Event $event): array
     {
+        if ($this->seasonClosed($event)) {
+            return [0, 0]; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team');
         $rows = \App\Models\Attendance::with('player')->where('event_id', $event->id)->whereNotNull('is_starter')
             ->whereIn('status', \App\Models\Attendance::ON_FIELD)->get();
@@ -166,6 +186,9 @@ final class EventNotifier
     /** Cambio en el partido: «Luis entró al partido» / «Ana salió del partido · Jugó 25 minutos». */
     public function substitution(Event $event, int $subId, int $inId, int $outId, int $minute, int $minutesOut): int
     {
+        if ($this->seasonClosed($event)) {
+            return 0; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team');
         $rival = $event->opponent_name ?: 'rival por confirmar';
         $match = "{$event->team->name} vs {$rival}";
@@ -193,6 +216,9 @@ final class EventNotifier
     /** No convocado: aviso a sus padres una sola vez por partido («Ana no fue convocada»). */
     public function notCalled(Event $event, array $playerIds): int
     {
+        if ($this->seasonClosed($event)) {
+            return 0; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team');
         $sent = 0;
         foreach (Player::whereIn('id', $playerIds)->get() as $p) {
@@ -209,6 +235,9 @@ final class EventNotifier
     /** Rectificación de convocatoria en un partido publicado. Devuelve cuántos padres se avisaron. */
     public function callupCorrection(Event $event, array $playerIds, bool $nowCalled): int
     {
+        if ($this->seasonClosed($event)) {
+            return 0; // temporada terminada: correcciones sin avisos
+        }
         if (! $playerIds) {
             return 0;
         }
@@ -260,6 +289,9 @@ final class EventNotifier
     /** Cambio de fecha/lugar o cancelación: a los padres de toda la plantilla activa. */
     public function changed(Event $event, bool $cancelled): void
     {
+        if ($this->seasonClosed($event)) {
+            return; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team');
         $kind = $cancelled ? 'event_cancelled' : 'event_changed';
         $ref = "event:{$event->id}:".($cancelled ? 'cancelled' : $event->starts_at->format('YmdHi').':'.md5((string) $event->location));
@@ -281,6 +313,9 @@ final class EventNotifier
      */
     public function result(Event $event, bool $corrected): void
     {
+        if ($this->seasonClosed($event)) {
+            return; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team.sport');
         $score = "{$event->score_us}-{$event->score_them}".($event->shootout_us !== null ? "p{$event->shootout_us}-{$event->shootout_them}" : '');
         $headline = $event->team->name.' '.$event->score_us.'–'.$event->score_them.($event->opponent_name ? ' '.$event->opponent_name : '')
@@ -327,6 +362,9 @@ final class EventNotifier
      */
     public function attendance(Event $event, array $playerIds, bool $onlyInjuries = false): int
     {
+        if ($this->seasonClosed($event)) {
+            return 0; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team');
         $labels = ['present' => 'Asiste', 'excused' => 'No asiste (con aviso)', 'injured' => 'Lesión', 'absent' => 'No asiste (sin justificar)', 'late' => 'Llegó tarde'];
         $rows = \App\Models\Attendance::with('player')->where('event_id', $event->id)->whereIn('player_id', $playerIds)->get();
@@ -377,6 +415,9 @@ final class EventNotifier
      */
     public function matchPublished(Event $event, ?int $actorId): int
     {
+        if ($this->seasonClosed($event)) {
+            return 0; // temporada terminada: correcciones sin avisos
+        }
         $event->loadMissing('team', 'organization');
         $users = array_values(array_diff(\App\Support\StaffAlerts::recipients($event->organization_id), [(int) $actorId]));
         if (! $users) {

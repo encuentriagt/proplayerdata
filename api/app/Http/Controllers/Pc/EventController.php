@@ -9,6 +9,7 @@ use App\Models\EventCallup;
 use App\Models\MatchAction;
 use App\Models\MatchLineup;
 use App\Models\Organization;
+use App\Models\Season;
 use App\Models\Team;
 use App\Models\TeamPlayer;
 use App\Services\EventNotifier;
@@ -36,9 +37,16 @@ class EventController extends Controller
             'pending_sheet' => ['nullable', 'boolean'],
             'sport_id' => ['nullable', 'integer'],
             'undated_drafts' => ['nullable', 'boolean'],
+            'season_id' => ['nullable', 'integer'],
+            'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $pending = $request->boolean('pending_sheet');
-        if ($pending) {
+        $seasonId = isset($data['season_id']) ? (int) $data['season_id'] : null;
+        if ($seasonId) {
+            // Toda la temporada (sin límite de días); fichas pendientes: solo lo ya jugado.
+            $from = null;
+            $to = $pending ? CarbonImmutable::now() : null;
+        } elseif ($pending) {
             // Partidos ya jugados (últimos 120 días), no cancelados y sin resultado publicado.
             $from = CarbonImmutable::now()->subDays(120)->startOfDay();
             $to = CarbonImmutable::now();
@@ -59,6 +67,14 @@ class EventController extends Controller
         if (! empty($data['sport_id'])) {
             $teamIds = \App\Models\Team::whereIn('id', $teamIds ?: [0])->where('sport_id', (int) $data['sport_id'])->pluck('id')->all();
         }
+        if ($seasonId) {
+            $teamIds = Team::whereIn('id', $teamIds ?: [0])->where('season_id', $seasonId)->pluck('id')->all();
+        } elseif ($pending) {
+            // En Inicio: sin fichas de temporadas anteriores (equipos sin temporada sí cuentan).
+            $teamIds = Team::whereIn('id', $teamIds ?: [0])
+                ->where(fn ($q) => $q->whereNull('season_id')->orWhereIn('season_id', Season::where('organization_id', $organization->id)->where('is_current', true)->select('id')))
+                ->pluck('id')->all();
+        }
 
         if ($request->boolean('undated_drafts')) {
             $drafts = Event::with('team:id,name')->whereIn('team_id', $teamIds ?: [0])->whereNull('published_at')->whereNull('starts_at')
@@ -67,14 +83,23 @@ class EventController extends Controller
             return response()->json(['data' => $drafts->map->payload()->values()]);
         }
 
-        $events = Event::with('team:id,name')
-            ->whereIn('team_id', $teamIds)
-            ->whereBetween('starts_at', [$from, $to])
+        $query = Event::with('team:id,name')
+            ->whereIn('team_id', $teamIds ?: [0])
+            ->when($from && $to, fn ($q) => $q->whereBetween('starts_at', [$from, $to]))
+            ->when(! $from && $to, fn ($q) => $q->where('starts_at', '<=', $to))
+            ->when(! $from && ! $to, fn ($q) => $q->whereNotNull('starts_at'))
             ->when($data['type'] ?? null, fn ($q, $t) => $q->where('type', $t))
-            ->when($pending, fn ($q) => $q->published()->where('type', 'match')->where('status', '!=', 'cancelled')->whereNull('result_published_at'))
-            ->orderBy('starts_at')->get();
+            ->when($pending, fn ($q) => $q->published()->where('type', 'match')->where('status', '!=', 'cancelled')->whereNull('result_published_at'));
 
-        return response()->json(['data' => $events->map->payload()->values()]);
+        if ($seasonId) {
+            // Por temporada: más recientes primero, 500 por página.
+            $page = $query->orderByDesc('starts_at')->orderByDesc('id')->paginate(500, ['*'], 'page', $data['page'] ?? 1);
+
+            return response()->json(['data' => collect($page->items())->map->payload()->values(),
+                'meta' => ['page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()]]);
+        }
+
+        return response()->json(['data' => $query->orderBy('starts_at')->get()->map->payload()->values()]);
     }
 
     public function show(Organization $organization, Event $event, OrgAccess $access): JsonResponse
@@ -129,6 +154,9 @@ class EventController extends Controller
         ]));
         $team = Team::where('organization_id', $organization->id)->findOrFail($data['team_id']);
         $access->authorize($access->canWorkOnTeam($team));
+        if ($closed = $this->seasonClosedError($team)) {
+            return $closed;
+        }
         $publish = $data['publish'] ?? true;
         $callups = isset($data['callups']) ? EventCallup::normalize($data['callups']) : null;
         $trainingNotice = ($data['notify'] ?? false) && $data['type'] === 'training';
@@ -227,6 +255,9 @@ class EventController extends Controller
         ]);
         $team = Team::where('organization_id', $organization->id)->findOrFail($data['team_id']);
         $access->authorize($access->canWorkOnTeam($team));
+        if ($closed = $this->seasonClosedError($team)) {
+            return $closed;
+        }
         $data['callups'] = EventCallup::normalize($data['callups']);
         if ($bad = $this->notOnRoster($team->id, $data['callups'])) {
             return $bad;
@@ -614,6 +645,17 @@ class EventController extends Controller
         }
 
         return response()->json(['data' => ['clock' => $clock]]);
+    }
+
+    /** No se crean eventos en equipos de una temporada ya terminada. */
+    private function seasonClosedError(Team $team): ?JsonResponse
+    {
+        $season = $team->season;
+        if ($season !== null && ! $season->is_current && $season->ends_on !== null && $season->ends_on->lt(today())) {
+            return ApiError::response('season_closed', 'La temporada de este equipo ya terminó: no se pueden crear eventos nuevos.', 422);
+        }
+
+        return null;
     }
 
     private function liveMatchError(Event $event, string $code, string $message): ?JsonResponse

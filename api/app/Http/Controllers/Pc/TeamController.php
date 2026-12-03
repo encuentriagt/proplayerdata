@@ -19,6 +19,7 @@ class TeamController extends Controller
         $teams = Team::with(['sport', 'season'])
             ->whereIn('id', $access->teamIds())
             ->when($request->integer('sport_id'), fn ($q, $s) => $q->where('sport_id', $s))
+            ->when($request->integer('season_id'), fn ($q, $s) => $q->where('season_id', $s))
             ->orderBy('name')
             ->get();
 

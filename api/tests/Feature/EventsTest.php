@@ -38,6 +38,49 @@ class EventsTest extends TestCase
         ])->assertCreated()->assertJsonPath('data.display_title', 'Sub-12 vs Colegio Rival')->json('data.id');
     }
 
+    public function test_temporadas_pasadas(): void
+    {
+        ['org' => $org, 'team' => $team, 'otro' => $otro, 'coach' => $coach, 'ana' => $ana, 'papa' => $papa] = $this->setupTeam();
+        $now = \App\Models\Season::create(['organization_id' => $org->id, 'name' => '2026', 'starts_on' => now()->startOfYear(), 'ends_on' => now()->endOfYear(), 'is_current' => true]);
+        $old = \App\Models\Season::create(['organization_id' => $org->id, 'name' => '2025', 'starts_on' => now()->subYear()->startOfYear(), 'ends_on' => now()->subYear()->endOfYear(), 'is_current' => false]);
+        $fut = \App\Models\Season::create(['organization_id' => $org->id, 'name' => '2028', 'starts_on' => now()->addYears(2)->startOfYear(), 'ends_on' => now()->addYears(2)->endOfYear(), 'is_current' => false]);
+        \App\Models\Season::create(['organization_id' => $org->id, 'name' => '2024', 'starts_on' => now()->subYears(2)->startOfYear(), 'ends_on' => now()->subYears(2)->endOfYear(), 'is_current' => false]);
+        $team->update(['season_id' => $now->id]);
+        $viejo = $this->team($org, 'Sub-12 2025', 'soccer');
+        $viejo->update(['season_id' => $old->id]);
+        $this->assign($viejo, $coach);
+        \App\Models\TeamPlayer::create(['team_id' => $viejo->id, 'player_id' => $ana->id]);
+        $otro->update(['season_id' => $fut->id]);
+
+        // Temporadas del coach: la actual y la pasada donde tuvo equipo (sin futuras ni ajenas).
+        $this->as($coach)->getJson($this->base.'/seasons?mine=1')->assertOk()->assertJsonPath('data.0.name', '2026')->assertJsonPath('data.1.name', '2025')->assertJsonCount(2, 'data');
+        $this->as($coach)->getJson($this->base.'/seasons')->assertJsonCount(4, 'data');
+        $this->as($coach)->getJson($this->base.'/teams?season_id='.$old->id)->assertJsonCount(1, 'data')->assertJsonPath('data.0.season.name', '2025');
+
+        // No se crean eventos en la temporada terminada.
+        $this->as($coach)->postJson($this->base.'/events', ['team_id' => $viejo->id, 'type' => 'training', 'starts_at' => now()->addDay()->toDateTimeString()])
+            ->assertStatus(422)->assertJsonPath('error.code', 'season_closed');
+
+        // Eventos de hace un año (creados directo) y uno actual.
+        $mk = fn ($t, $when, $extra = []) => \App\Models\Event::forceCreate(['organization_id' => $org->id, 'team_id' => $t->id, 'type' => 'match', 'starts_at' => $when,
+            'opponent_name' => 'X', 'status' => 'scheduled', 'published_at' => now()] + $extra)->id;
+        $e1 = $mk($viejo, now()->subYear()->startOfYear()->addMonths(2));
+        $e2 = $mk($viejo, now()->subYear()->startOfYear()->addMonths(8));
+        $e3 = $mk($team, now()->subDays(2));
+        $this->as($coach)->getJson($this->base.'/events?season_id='.$old->id)->assertOk()
+            ->assertJsonPath('data.0.id', $e2)->assertJsonPath('data.1.id', $e1)->assertJsonPath('meta.last_page', 1)->assertJsonCount(2, 'data');
+        // Fichas pendientes: en Inicio solo la temporada actual; con season_id, toda esa temporada.
+        $pend = collect($this->as($coach)->getJson($this->base.'/events?pending_sheet=1')->json('data'))->pluck('id')->all();
+        $this->assertSame([$e3], $pend);
+        $this->as($coach)->getJson($this->base.'/events?pending_sheet=1&season_id='.$old->id)->assertJsonCount(2, 'data');
+
+        // Corregir asistencia de la temporada pasada: se guarda sin avisar.
+        \App\Models\EventCallup::create(['event_id' => $e1, 'player_id' => $ana->id, 'status' => 'called']);
+        $this->as($coach)->putJson($this->base."/events/{$e1}/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present']]])->assertOk()->assertJsonPath('data.notified', 0);
+        $this->as($coach)->getJson($this->base."/events/{$e1}")->assertOk()->assertJsonPath('data.attendance.0.status', 'present');
+        $this->assertSame(0, UserNotification::where('user_id', $papa->id)->count());
+    }
+
     public function test_coach_crea_y_ve_solo_eventos_de_sus_equipos(): void
     {
         ['coach' => $coach, 'team' => $team, 'otro' => $otro] = $this->setupTeam();

@@ -59,6 +59,11 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   await page.getByRole('tab', { name: 'Ficha' }).click()
   // «Asistencia de gol» sí; Minutos no (salen del cronómetro). Nuestro marcador no tiene + ni −: se suma con los goles
   await expect(page.getByRole('button', { name: 'Agregar Asistencia de gol a Ana López' }).first()).toBeAttached()
+  // Orden de columnas: Gol primero y luego Asistencia de gol
+  if (await page.locator('table').isVisible()) {
+    const cols = (await page.locator('thead th').allTextContents()).map((t) => t.trim().toLowerCase())
+    expect(cols.indexOf('gol')).toBeLessThan(cols.indexOf('asistencia de gol'))
+  }
   await expect(page.getByRole('button', { name: /minutos a/ })).toHaveCount(0)
   await expect(page.getByRole('spinbutton', { name: 'Minutos' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sumar a Nosotros' })).toHaveCount(0)

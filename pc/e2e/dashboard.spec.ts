@@ -68,11 +68,17 @@ test('Dashboard del admin: cuántos partidos tienen la asistencia publicada, cu�
   // El PDF (diseño propio, solo al imprimir): encabezado del colegio y primero lo que falta
   const pdf = page.getByTestId('reporte-pdf')
   await expect(pdf).toBeAttached()
+  // Nombre del archivo al guardar: reporte_asistencia_ + fecha de descarga
+  await expect(page).toHaveTitle(/^reporte_asistencia_\d{4}-\d{2}-\d{2}$/)
   await expect(pdf).toContainText('Reporte de asistencia registrada')
   await expect(pdf).toContainText('Colegio Demo ppd')
   const filas = await pdf.locator('table tbody td').allTextContents()
   expect(filas.findIndex((t) => t.startsWith('No ingresadas'))).toBeLessThan(filas.findIndex((t) => t.startsWith('Ingresadas')))
   await expect(pdf.getByText('vs Liceo Tres')).toBeAttached()
+  // Al cerrar la impresión vuelve el título de siempre
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+  await expect(page).not.toHaveTitle(/reporte_asistencia/)
+  await expect(pdf).not.toBeAttached()
 })
 
 test('Dashboard: el coach no lo ve', async ({ page }) => {

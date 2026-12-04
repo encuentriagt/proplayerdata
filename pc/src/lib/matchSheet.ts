@@ -51,7 +51,10 @@ export function sheetFromEvent(ev: EventDetail, roster: RosterEntry[]): SheetSta
       }
     })
   } else {
-    ev.callups.filter((c) => c.status === 'called').forEach((c) => {
+    // Se precargan los convocados que llegaron (Asiste o Llegó tarde); No asiste, Lesión y No justificado no juegan.
+    const status = new Map(ev.attendance.map((x) => [x.player_id, x.status]))
+    const arrived = (id: number) => !ev.attendance.length || status.get(id) === 'present' || status.get(id) === 'late'
+    ev.callups.filter((c) => c.status === 'called' && arrived(c.player_id)).forEach((c) => {
       if (lineup[c.player_id]) lineup[c.player_id].played = true
     })
   }

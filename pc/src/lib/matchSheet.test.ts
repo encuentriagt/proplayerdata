@@ -34,6 +34,19 @@ describe('ficha del partido', () => {
     expect(s.lineup[15].sport_position_id).toBe(3)
   })
 
+  it('no precarga a quien no llegó (No asiste, Lesión, No justificado)', () => {
+    const called = (id: number) => ({ player_id: id, player_name: null, status: 'called' as const, guardian_response: 'confirmed' as const, responded_at: null })
+    const s = sheetFromEvent(event({
+      callups: [called(15), called(18), called(20)],
+      attendance: [
+        { player_id: 15, player_name: null, status: 'late', note: null },
+        { player_id: 18, player_name: null, status: 'injured', note: null },
+        { player_id: 20, player_name: null, status: 'absent', note: null },
+      ],
+    }), roster)
+    expect([s.lineup[15].played, s.lineup[18].played, s.lineup[20].played]).toEqual([true, false, false])
+  })
+
   it('carga la ficha guardada (alineación, estadísticas y cambios)', () => {
     const s = sheetFromEvent(event({
       score_us: 2, score_them: 1,

@@ -153,8 +153,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
     if (live && x.id) return delSub.mutate({ i, id: x.id, reopen }, { onError: (e) => setSubFail({ i, msg: e instanceof ApiError ? e.message : 'No se pudo quitar el cambio.' }) })
     updateSubs((s) => ({ ...s, subs: reopen ? s.subs.map((y, j) => (j === i ? { ...y, saved: false } : y)) : s.subs.filter((_, j) => j !== i) }))
   }
-  // Jugadores de la ficha: plantilla activa + quien ya esté en la alineación aunque ya no esté activo.
-  const players = roster.filter((r) => r.active || state.lineup[r.id]?.played)
+  // Jugadores de la ficha: solo los disponibles, es decir los que llegaron (Asiste o Llegó tarde en Asistencia).
+  // No asiste, Lesión y No justificado no salen. Sin asistencia guardada: la plantilla activa.
+  // Siempre se incluye quien ya esté en la alineación guardada.
+  const arrived = new Set(event.attendance.filter((a) => a.status === 'present' || a.status === 'late').map((a) => a.player_id))
+  const players = roster.filter((r) => state.lineup[r.id]?.played || (event.attendance.length ? arrived.has(r.id) : r.active))
   // Todas cuentan para el marcador; en pantalla solo las visibles (sin asistencia, autogol ni atajada).
   const allStatTypes = sport.stat_types
   // Orden: Gol, Asistencia de gol y luego las demás (pedido del dueño). Los minutos salen del cronómetro y de los cambios.
@@ -175,7 +178,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const minus = (id: number, code: string) => update((s) => tapMinus(s, id, code, allStatTypes))
   const playing = players.filter((p) => state.lineup[p.id]?.played)
 
-  if (!players.length) return <Empty>El equipo no tiene jugadores activos.</Empty>
+  if (!players.length) return <Empty>{event.attendance.length ? 'Nadie llegó al partido según la asistencia.' : 'El equipo no tiene jugadores activos.'}</Empty>
 
   const row = (id: number): LineupRow => state.lineup[id] ?? emptyRow(rosterById.get(id))
   // Cambiar titulares (o quién jugó) recalcula los minutos; escribir minutos a mano los fija para ese jugador.

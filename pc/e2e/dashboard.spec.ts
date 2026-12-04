@@ -61,9 +61,9 @@ test('Dashboard del admin: cuántos partidos tienen la asistencia publicada, cu�
   expect(api.calls.filter((c) => c.path.endsWith('/reports/attendance')).length).toBe(llamadas)
   await page.getByLabel('Periodo').selectOption('last30')
 
-  // Descargar PDF: abre la impresión del navegador con todo desplegado
+  // Descargar reporte: abre la impresión del navegador con todo desplegado
   await page.evaluate(() => { (window as unknown as { printed: number }).printed = 0; window.print = () => { (window as unknown as { printed: number }).printed++ } })
-  await page.getByRole('button', { name: 'Descargar PDF' }).click()
+  await page.getByRole('button', { name: 'Descargar reporte' }).click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1)
   // El PDF (diseño propio, solo al imprimir): encabezado del colegio y primero lo que falta
   const pdf = page.getByTestId('reporte-pdf')

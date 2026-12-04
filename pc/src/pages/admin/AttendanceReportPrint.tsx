@@ -3,7 +3,7 @@ import type { AttendanceReport, AttendanceReportCoach, AttendanceReportEvent, At
 
 /**
  * PDF «Reporte de asistencia registrada» (diseño del agente de diseño, dic 2026).
- * Solo se ve al imprimir (Descargar PDF → Guardar como PDF). Estados que se entienden en blanco y negro:
+ * Solo se ve al imprimir (Descargar reporte → Guardar como PDF). Estados que se entienden en blanco y negro:
  * lleno = ingresada, rayado = incompleta, vacío con borde = sin asistencia.
  * El reporte es del colegio: su escudo y nombre encabezan; ProPlayer Data va en el pie de cada hoja.
  */

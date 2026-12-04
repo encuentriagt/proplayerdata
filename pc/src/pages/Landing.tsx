@@ -9,6 +9,7 @@ import { Spinner } from '../components/ui'
 import { OrgLogo } from '../components/OrgLogo'
 import { ProPlayerLogo } from '../components/Brand'
 import type { Branding, Membership } from '../lib/types'
+import { APP_VERSION } from '../version'
 
 const HOST = 'pc.ppdguate.com'
 
@@ -122,7 +123,7 @@ function PpdShell({ children }: { children: ReactNode }) {
         </div>
         <div className="space-y-5">
           <main className="card flex flex-col gap-6 rounded-[20px] px-5 py-6 shadow-[0_6px_24px_rgba(32,30,29,0.08)] lg:p-10">{children}</main>
-          <p className="text-center text-[13px] text-muted">© {new Date().getFullYear()} ProPlayer Data</p>
+          <p className="text-center text-[13px] text-muted">© {new Date().getFullYear()} ProPlayer Data · {APP_VERSION}</p>
         </div>
       </div>
     </div>

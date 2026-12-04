@@ -4,6 +4,7 @@
  * Colores: tinta #201E1D, verde cancha #25984D, oro #D28316, cuero #9A5328 (solo el balón), papel #F3F2F2.
  */
 import { useId } from 'react'
+import { APP_VERSION } from '../version'
 
 type MarkProps = { size?: number; className?: string; title?: string; negative?: boolean }
 
@@ -71,6 +72,7 @@ export function PoweredBy({ className = '' }: { className?: string }) {
   return (
     <p className={`inline-flex items-center gap-1.5 text-xs text-muted ${className}`}>
       Powered by <ProPlayerMark size={16} title="" /> <span className="font-semibold text-ink">ppd</span>
+      <span aria-label={`Versión ${APP_VERSION}`} title="Versión de la plataforma">· {APP_VERSION}</span>
     </p>
   )
 }

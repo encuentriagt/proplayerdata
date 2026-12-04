@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ConfirmDialog } from './ConfirmDialog'
+import { APP_VERSION } from '../version'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { CalendarDays, Dumbbell, Home, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, Shield, Trophy, Users, X } from 'lucide-react'
 import { useVisibleTabs } from '../pages/admin/AdminLayout'
@@ -146,6 +147,7 @@ export function OrgLayout() {
               <button type="button" className="grid size-10 place-items-center rounded-[10px] text-ink hover:bg-black/5" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={onLogout}>
                 <LogOut className="size-5" aria-hidden />
               </button>
+              <span className="text-[10px] font-semibold text-muted" title="Versión de la plataforma">{APP_VERSION}</span>
             </div>
           )}
         </aside>

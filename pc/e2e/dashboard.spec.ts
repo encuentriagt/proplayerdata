@@ -65,6 +65,14 @@ test('Dashboard del admin: cuántos partidos tienen la asistencia publicada, cu�
   await page.evaluate(() => { (window as unknown as { printed: number }).printed = 0; window.print = () => { (window as unknown as { printed: number }).printed++ } })
   await page.getByRole('button', { name: 'Descargar PDF' }).click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1)
+  // El PDF (diseño propio, solo al imprimir): encabezado del colegio y primero lo que falta
+  const pdf = page.getByTestId('reporte-pdf')
+  await expect(pdf).toBeAttached()
+  await expect(pdf).toContainText('Reporte de asistencia registrada')
+  await expect(pdf).toContainText('Colegio Demo ppd')
+  const filas = await pdf.locator('table tbody td').allTextContents()
+  expect(filas.findIndex((t) => t.startsWith('No ingresadas'))).toBeLessThan(filas.findIndex((t) => t.startsWith('Ingresadas')))
+  await expect(pdf.getByText('vs Liceo Tres')).toBeAttached()
 })
 
 test('Dashboard: el coach no lo ve', async ({ page }) => {

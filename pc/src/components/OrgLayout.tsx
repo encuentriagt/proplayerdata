@@ -146,7 +146,7 @@ export function OrgLayout() {
         </aside>
 
         <div className="flex min-h-dvh min-w-0 flex-col">
-          <main id="contenido" className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-8 sm:py-9">
+          <main id="contenido" className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-8 sm:py-9 print:max-w-none print:p-0">
             <BackLink />
             <MenuWideContext.Provider value={wide}><WithSport slug={slug}><Outlet /></WithSport></MenuWideContext.Provider>
           </main>

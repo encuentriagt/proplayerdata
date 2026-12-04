@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { CalendarX, MapPin, Pencil, Trash2 } from 'lucide-react'
+import { CalendarX, FileDown, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { capitalize, fmt } from '../lib/dates'
 import { CHIP, EVENT_STATUS, EVENT_TYPE, EVENT_TYPE_COLOR, HOME_AWAY, eventTitle, penaltiesText, scoreLabel } from '../lib/labels'
 import { isPendingSheet } from '../components/EventCard'
 import { useOrg } from '../lib/org'
-import { useEvent, usePcMutation } from '../lib/queries'
+import { useEvent, usePcMutation, useRoster } from '../lib/queries'
+import { buildMatchReport } from '../lib/eventReport'
+import { usePrintDocument } from '../lib/usePrintDocument'
+import { EventReportPrint, eventReportFileName } from './event/EventReportPrint'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Alert, ErrorAlert, Spinner } from '../components/ui'
 import { CallupsTab } from './event/CallupsTab'
@@ -17,13 +20,16 @@ type Tab = 'convocatoria' | 'asistencia' | 'ficha'
 export function EventDetailPage() {
   const { id } = useParams()
   const eventId = Number(id)
-  const { slug } = useOrg()
+  const { slug, branding } = useOrg()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const ev = useEvent(eventId)
   const [confirm, setConfirm] = useState<null | 'cancel' | 'delete'>(null)
   const saved = (useLocation().state as { saved?: 'published' | 'draft'; called?: number } | null) ?? null
   const [confirmPublish, setConfirmPublish] = useState(false)
+  // Informe (PDF) del partido o del entreno: se monta solo al imprimir.
+  const roster = useRoster(ev.data?.team_id)
+  const report = usePrintDocument((now) => (ev.data ? eventReportFileName(ev.data, now) : 'informe'))
 
   const cancel = usePcMutation({
     method: 'PATCH', path: `events/${eventId}`, body: () => ({ status: 'cancelled' }),
@@ -56,12 +62,21 @@ export function EventDetailPage() {
     e.type === 'match' && !e.callups.some((c) => c.status === 'called') && 'al menos un convocado',
   ].filter(Boolean) as string[]
   const canPublish = publishMissing.length === 0
+  // Informe: partido con resultado publicado o entreno ya realizado (publicados y no cancelados).
+  const canReport = !e.is_draft && e.status !== 'cancelled' && !!roster.data
+    && ((e.type === 'match' && !!e.result_published_at) || (e.type === 'training' && isPast))
   const defaultTab: Tab = e.type === 'match' && isPast ? 'ficha' : isPast ? 'asistencia' : 'convocatoria'
   const requested = params.get('tab') as Tab | null
   const tab: Tab = requested && tabs.some((t) => t.key === requested) ? requested : defaultTab
 
   return (
     <>
+      {report.printAt && canReport && (
+        <div className="hidden print:block">
+          <EventReportPrint branding={branding} event={e} report={buildMatchReport(e, roster.data!)} generatedAt={report.printAt} />
+        </div>
+      )}
+      <div className="print:hidden">
       {saved && !(saved.saved === 'draft' && !e.is_draft) && (
         <div className="mb-4">
           {saved.saved === 'published' ? (
@@ -120,6 +135,14 @@ export function EventDetailPage() {
         </div>
         {e.notes && <p className="mt-2 whitespace-pre-line text-sm text-black/70">{e.notes}</p>}
 
+        {canReport && (
+          <div className="mt-3">
+            <button className="btn-secondary" onClick={report.print}>
+              <FileDown className="size-4" aria-hidden /> Descargar informe {e.type === 'match' ? 'del partido' : 'del entreno'}
+            </button>
+          </div>
+        )}
+
         {/* Borrar: un borrador se borra directo; uno publicado primero se cancela (avisa a los padres) y luego se borra.
             Con resultado publicado no se borra (event_has_result). */}
         {(e.status === 'scheduled' || (e.status === 'cancelled' && !e.result_published_at)) && (
@@ -177,6 +200,7 @@ export function EventDetailPage() {
         {e.status === 'cancelled' ? 'Ya se avisó a los padres que se canceló. ' : ''}Esta acción no se puede deshacer.
         <ErrorAlert error={remove.error} />
       </ConfirmDialog>
+      </div>
     </>
   )
 }

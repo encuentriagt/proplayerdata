@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { fmt } from '../../lib/dates'
 import type { AttendanceReport, AttendanceReportCoach, AttendanceReportEvent, AttendanceReportStatus, Branding } from '../../lib/types'
 
@@ -54,40 +55,16 @@ export function AttendanceReportPrint({ branding, data, filters, eventsBy, gener
   const coaches = [...data.coaches].sort((a, b) => a.percent - b.percent)
   const big = coaches.length > 3
   const days = Math.round((dayMs(filters.to) - dayMs(filters.from)) / 864e5)
-  const crest = branding.crest_url ?? branding.logo_url
-  const q = (s: string) => `"${s.replace(/["\\]/g, '\\$&').replace(/\n/g, ' ')}"`
-  // Pie de cada hoja con las cajas de margen de @page (Chrome 131+; en otros navegadores sale sin pie).
-  const pageCss = `@page{size:letter portrait;margin:15mm 15mm 18mm;
-@bottom-left{content:${q(`${branding.name} · ${filters.periodText}`)};font:7.5pt Saira,Arial,sans-serif;color:#57524F}
-@bottom-center{content:"PROPLAYER DATA · ppdguate.com";font:italic 800 9pt "Saira Extra Condensed",sans-serif;color:#201E1D}
-@bottom-right{content:"Página " counter(page) " de " counter(pages);font:7.5pt Saira,Arial,sans-serif;color:#57524F}}`
 
   return (
     <div className="rp" data-testid="reporte-pdf">
-      <style>{`@media print{${pageCss} html,body{background:#fff!important}}`}</style>
-      <style>{CSS}</style>
+      <ReportStyles footer={`${branding.name} · ${filters.periodText}`} />
       <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
         <defs><pattern id="rp-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#FBE3B8" /><rect width="2" height="4" fill="#D28316" /></pattern></defs>
       </svg>
 
-      {/* Encabezado: el colegio */}
-      <header className="rp-hero">
-        <PitchLines />
-        <div className="rp-top">
-          <div className="rp-school">
-            {crest ? <img src={crest} alt="" className="rp-crest-img" /> : <span className="rp-crest" aria-hidden>{initials(branding.name)}</span>}
-            <b>{branding.name}</b>
-          </div>
-          <span className="rp-gen">Generado el <b>{fmt(generatedAt, "d 'de' MMM yyyy, HH:mm")}</b></span>
-        </div>
-        <h1 className="rp-ttl">Reporte de asistencia registrada</h1>
-        <div className="rp-tri" aria-hidden><i style={{ background: '#25984D' }} /><i style={{ background: '#F3B54A' }} /><i style={{ background: '#0088B0' }} /></div>
-        <div className="rp-flt">
-          <span className="rp-chip"><em>Tipo</em><b>{filters.kindLabel}</b></span>
-          <span className="rp-chip"><em>Deporte</em><b>{filters.sport}</b></span>
-          <span className="rp-chip"><em>Periodo</em><b>{filters.periodText}</b></span>
-        </div>
-      </header>
+      <ReportHero branding={branding} title="Reporte de asistencia registrada" generatedAt={generatedAt}
+        chips={[['Tipo', filters.kindLabel], ['Deporte', filters.sport], ['Periodo', filters.periodText]]} />
 
       {/* Indicadores */}
       <div className="rp-kpi">
@@ -114,6 +91,42 @@ export function AttendanceReportPrint({ branding, data, filters, eventsBy, gener
         </section>
       </>}
     </div>
+  )
+}
+
+/** Estilos del reporte y pie de cada hoja (cajas de margen de @page: Chrome 131+; en otros navegadores sale sin pie). */
+export function ReportStyles({ footer }: { footer: string }) {
+  const q = (x: string) => `"${x.replace(/["\\]/g, '\\$&').replace(/\n/g, ' ')}"`
+  const pageCss = `@page{size:letter portrait;margin:15mm 15mm 18mm;
+@bottom-left{content:${q(footer)};font:7.5pt Saira,Arial,sans-serif;color:#57524F}
+@bottom-center{content:"PROPLAYER DATA · ppdguate.com";font:italic 800 9pt "Saira Extra Condensed",sans-serif;color:#201E1D}
+@bottom-right{content:"Página " counter(page) " de " counter(pages);font:7.5pt Saira,Arial,sans-serif;color:#57524F}}`
+  return <>
+    <style>{`@media print{${pageCss} html,body{background:#fff!important}}`}</style>
+    <style>{CSS}</style>
+  </>
+}
+
+/** Franja de encabezado: escudo y nombre del colegio, título y filtros (el reporte es del colegio). */
+export function ReportHero({ branding, title, chips, generatedAt, children }: { branding: Branding; title: string; chips: [string, string][]; generatedAt: Date; children?: ReactNode }) {
+  const crest = branding.crest_url ?? branding.logo_url
+  return (
+    <header className="rp-hero">
+      <PitchLines />
+      <div className="rp-top">
+        <div className="rp-school">
+          {crest ? <img src={crest} alt="" className="rp-crest-img" /> : <span className="rp-crest" aria-hidden>{initials(branding.name)}</span>}
+          <b>{branding.name}</b>
+        </div>
+        <span className="rp-gen">Generado el <b>{fmt(generatedAt, "d 'de' MMM yyyy, HH:mm")}</b></span>
+      </div>
+      <h1 className="rp-ttl">{title}</h1>
+      {children}
+      <div className="rp-tri" aria-hidden><i style={{ background: '#25984D' }} /><i style={{ background: '#F3B54A' }} /><i style={{ background: '#0088B0' }} /></div>
+      <div className="rp-flt">
+        {chips.map(([k, v]) => <span key={k} className="rp-chip"><em>{k}</em><b>{v}</b></span>)}
+      </div>
+    </header>
   )
 }
 

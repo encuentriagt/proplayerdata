@@ -13,9 +13,21 @@ const GROUP_TITLE: Record<ReportGroup, string> = {
 }
 const GROUP_TITLE_TRAINING: Record<ReportGroup, string> = { ...GROUP_TITLE, bench: 'Asistieron', absent: 'No asistieron' }
 
-/** Nombre del archivo: informe_partido_2026-12-02 / informe_entreno_2026-11-26 (fecha de la actividad). */
-export function eventReportFileName(e: Pick<EventDetail, 'type' | 'starts_at'>, now: Date): string {
-  return `informe_${e.type === 'match' ? 'partido' : 'entreno'}_${fmt(e.starts_at ?? now, 'yyyy-MM-dd')}`
+/** Para el nombre del archivo: sin tildes, espacios ni símbolos («Sub-15 Masculino» → «Sub-15Masculino»). */
+export function fileSafe(s: string | null | undefined): string {
+  return (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9-]+/g, '')
+}
+
+/**
+ * Nombre del archivo (fecha de la actividad):
+ * partido → Reporte_Sub-15MasculinoVSLiceoUno_2026-12-02 · entreno → Reporte_Sub-15Masculino_Entreno_2026-11-26
+ */
+export function eventReportFileName(e: Pick<EventDetail, 'type' | 'starts_at' | 'team_name' | 'opponent_name'>, now: Date): string {
+  const date = fmt(e.starts_at ?? now, 'yyyy-MM-dd')
+  const team = fileSafe(e.team_name) || 'Equipo'
+  return e.type === 'match'
+    ? `Reporte_${team}VS${fileSafe(e.opponent_name) || 'Rival'}_${date}`
+    : `Reporte_${team}_Entreno_${date}`
 }
 
 /**

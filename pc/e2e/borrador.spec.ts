@@ -9,9 +9,9 @@ async function convocar(page: Page, nombre = 'Ana López') {
   await page.getByRole('checkbox', { name: new RegExp(nombre) }).check()
 }
 
-async function entrar(page: Page) {
+async function entrar(page: Page, email = 'coach@demo.gt') {
   await page.goto('/colegio-demo/login')
-  await page.getByLabel('Correo electrónico').fill('coach@demo.gt')
+  await page.getByLabel('Correo electrónico').fill(email)
   await page.getByLabel('Contraseña', { exact: true }).fill('Secreta12345')
   await page.getByRole('button', { name: 'Ingresar' }).click()
   await expect(page.getByRole('heading', { name: /Hola/ })).toBeVisible()
@@ -76,9 +76,9 @@ test('Publicar un borrador desde el detalle', async ({ page }) => {
   expect(api.calls.some((c) => c.method === 'POST' && c.path.endsWith('/publish'))).toBe(true)
 })
 
-test('Tarjetas sin menú ⋮; un partido publicado se cancela antes de borrarlo', async ({ page }) => {
-  const api = mockApi(page)
-  await entrar(page)
+test('Tarjetas sin menú ⋮; un partido publicado se cancela antes de borrarlo (admin)', async ({ page }) => {
+  const api = mockApi(page, 'org_admin')
+  await entrar(page, 'admin@demo.gt')
   await page.goto('/colegio-demo/eventos/nuevo?tipo=match')
   await fechaHora(page, manana(), '10:00')
   await page.getByLabel('Rival').fill('Instituto Este')
@@ -208,9 +208,25 @@ test('Asistencia: A · NA · L · NJ · LT; al elegir queda un solo botón con e
   ])
 })
 
-test('Un borrador se borra directo (nadie lo ha visto)', async ({ page }) => {
-  const api = mockApi(page)
+test('El coach no borra partidos ni entrenos: solo los cancela', async ({ page }) => {
+  mockApi(page)
   await entrar(page)
+  await page.goto('/colegio-demo/eventos/nuevo?tipo=match')
+  await fechaHora(page, manana(), '10:00')
+  await page.getByLabel('Rival').fill('Colegio Oeste')
+  await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Cancelar actividad' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Borrar' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Cancelar actividad' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Sí, cancelar' }).click()
+  await expect(page.getByRole('button', { name: 'Cancelar actividad' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Borrar' })).toHaveCount(0)
+  await expect(page.getByText('Para borrarlo, primero cancele')).toHaveCount(0)
+})
+
+test('Un borrador se borra directo (nadie lo ha visto; admin)', async ({ page }) => {
+  const api = mockApi(page, 'org_admin')
+  await entrar(page, 'admin@demo.gt')
   await page.goto('/colegio-demo/eventos/nuevo?tipo=match')
   await fechaHora(page, manana(), '10:00')
   await page.getByLabel('Rival').fill('Colegio Sur')

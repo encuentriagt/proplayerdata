@@ -390,7 +390,8 @@ class EventController extends Controller
 
     public function destroy(Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        // Solo el admin borra (también borradores y cancelados); coach y director cancelan.
+        $access->authorize($access->isAdmin());
         if ($event->result_published_at) {
             return ApiError::response('event_has_result', 'No se puede borrar un partido con resultado publicado.', 422);
         }

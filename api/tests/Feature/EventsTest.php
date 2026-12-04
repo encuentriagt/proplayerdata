@@ -412,13 +412,22 @@ class EventsTest extends TestCase
 
     public function test_borrar_publicado_exige_cancelar(): void
     {
-        ['coach' => $coach, 'team' => $team, 'ana' => $ana] = $this->setupTeam();
+        ['org' => $org, 'coach' => $coach, 'team' => $team, 'ana' => $ana] = $this->setupTeam();
+        $admin = $this->member($org, 'admin@x.test', 'org_admin');
+        $director = $this->member($org, 'dir@x.test', 'director');
         $mk = fn (bool $pub) => $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'training', 'starts_at' => now()->addDay()->toDateTimeString(), 'publish' => $pub, 'callups' => [['player_id' => $ana->id]]])->json('data.id');
         $pub = $mk(true);
-        $this->as($coach)->deleteJson($this->base."/events/{$pub}")->assertStatus(422)->assertJsonPath('error.code', 'event_must_cancel');
+        $draft = $mk(false);
+        // Solo el admin borra: coach y director → 403, también en borradores y cancelados.
+        $this->as($coach)->deleteJson($this->base."/events/{$draft}")->assertForbidden();
+        $this->as($director)->deleteJson($this->base."/events/{$draft}")->assertForbidden();
+        $this->as($admin)->deleteJson($this->base."/events/{$pub}")->assertStatus(422)->assertJsonPath('error.code', 'event_must_cancel');
         $this->as($coach)->patchJson($this->base."/events/{$pub}", ['status' => 'cancelled'])->assertOk();
-        $this->as($coach)->deleteJson($this->base."/events/{$pub}")->assertOk();
-        $this->as($coach)->deleteJson($this->base.'/events/'.$mk(false))->assertOk();
+        $this->as($coach)->deleteJson($this->base."/events/{$pub}")->assertForbidden();
+        $this->as($admin)->deleteJson($this->base."/events/{$pub}")->assertOk();
+        $this->as($admin)->deleteJson($this->base."/events/{$draft}")->assertOk();
+        $this->as($admin)->getJson($this->base.'/access')->assertJsonPath('data.permissions.delete_events', true);
+        $this->as($coach)->getJson($this->base.'/access')->assertJsonPath('data.permissions.delete_events', false);
     }
 
     public function test_errores_de_validacion_en_espanol(): void
@@ -657,8 +666,9 @@ class EventsTest extends TestCase
         $this->assertSame(2, UserNotification::where('kind', 'match_result')->count());
         $this->assertStringStartsWith('Resultado corregido', UserNotification::orderByDesc('id')->first()->title);
 
-        // No se puede borrar con resultado publicado.
-        $this->as($coach)->deleteJson($this->base."/events/{$id}")->assertStatus(422);
+        // No se puede borrar con resultado publicado (ni siquiera el admin).
+        $admin = $this->member(\App\Models\Organization::where('slug', 'colegio-demo')->first(), 'admin2@x.test', 'org_admin');
+        $this->as($admin)->deleteJson($this->base."/events/{$id}")->assertStatus(422)->assertJsonPath('error.code', 'event_has_result');
     }
 
     public function test_ficha_valida_deporte_y_plantilla_y_avisa_si_no_cuadra(): void

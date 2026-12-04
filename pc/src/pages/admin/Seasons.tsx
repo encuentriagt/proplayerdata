@@ -31,10 +31,12 @@ export function AdminSeasons() {
         <button className="btn-primary" onClick={() => setEditing('new')}><Plus className="size-5" aria-hidden /> Nueva temporada</button>
       </div>
       <ErrorAlert error={makeCurrent.error} />
-      {byDate && !byDate.is_current && (
+      <p className="mb-3 text-sm text-muted">La temporada actual se elige sola cada día: la que incluye la fecha de hoy. Es la que ven por defecto coaches y padres. Si necesita otra, use «Marcar como actual»; se respeta hasta que empiece otra temporada.</p>
+      {/* v1.31: solo si el admin eligió a mano una distinta de la que corresponde por fechas */}
+      {byDate && !byDate.is_current && current?.current_is_manual && (
         <div className="mb-3"><Alert tone="warning">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p>Hoy está dentro de las fechas de <strong>{seasonTitle(byDate)}</strong>, pero la actual es <strong>{current ? seasonTitle(current) : 'ninguna'}</strong>. La actual es la que ven por defecto coaches y padres.</p>
+            <p>La actual es <strong>{seasonTitle(current)}</strong>, elegida a mano, pero hoy está dentro de las fechas de <strong>{seasonTitle(byDate)}</strong>.</p>
             <button className="btn-secondary min-h-10 text-sm" disabled={makeCurrent.isPending} onClick={() => makeCurrent.mutate(byDate)}>Marcar {seasonTitle(byDate)} como actual</button>
           </div>
         </Alert></div>
@@ -47,6 +49,9 @@ export function AdminSeasons() {
                 <p className="flex flex-wrap items-center gap-1.5 font-semibold">
                   {s.name}
                   {s.is_current ? <span className="chip bg-org text-on-org">Actual</span> : <StatusChip s={s} />}
+                  {s.is_current && (s.current_is_manual
+                    ? <span className="chip bg-warn-bg text-warn-ink">Elegida a mano · se cambia sola cuando empiece otra temporada</span>
+                    : <span className="chip bg-ok-bg text-ok">Automática por fechas</span>)}
                   {s.cycle_label && <span className={`chip ${s.cycle === 'american' ? 'bg-info-bg text-info-ink' : 'bg-ok-bg text-ok'}`}>{s.cycle_label}</span>}
                 </p>
                 <p className="text-xs text-muted">{d(s.starts_on)} – {d(s.ends_on)}</p>
@@ -85,8 +90,9 @@ export function ProgressBar({ name, p }: { name: string; p: SeasonProgress }) {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 function SeasonDialog({ season, onClose }: { season?: Season; onClose: () => void }) {
-  const [f, setF] = useState({ name: season?.name ?? '', starts_on: season?.starts_on ?? '', ends_on: season?.ends_on ?? '', is_current: season?.is_current ?? true })
-  const body = () => ({ name: f.name.trim(), starts_on: f.starts_on || null, ends_on: f.ends_on || null, is_current: f.is_current })
+  const [f, setF] = useState({ name: season?.name ?? '', starts_on: season?.starts_on ?? '', ends_on: season?.ends_on ?? '', is_current: false })
+  // v1.31: is_current:true la fija a mano; solo se envía si el admin lo marcó (si no, la API la elige por fechas).
+  const body = () => ({ name: f.name.trim(), starts_on: f.starts_on || null, ends_on: f.ends_on || null, ...(f.is_current ? { is_current: true } : {}) })
   const create = usePcMutation({ method: 'POST', path: 'seasons', idempotent: true, body, invalidate: [['seasons']], onSuccess: onClose })
   const update = usePcMutation({ method: 'PATCH', path: `seasons/${season?.id}`, body, invalidate: [['seasons'], ['teams']], onSuccess: onClose })
   const m = season ? update : create
@@ -102,7 +108,14 @@ function SeasonDialog({ season, onClose }: { season?: Season; onClose: () => voi
           <TextField label="Fin" type="date" value={f.ends_on} onChange={(e) => setF({ ...f, ends_on: e.target.value })} error={fieldError(m.error, 'ends_on')} />
         </div>
         <CyclePreview starts_on={f.starts_on} ends_on={f.ends_on} />
-        <label className="flex items-center gap-2"><input type="checkbox" className="size-5 accent-[var(--org-accent)]" checked={f.is_current} onChange={(e) => setF({ ...f, is_current: e.target.checked })} /> Temporada actual</label>
+        {season?.is_current ? (
+          <p className="text-sm text-muted">Es la temporada actual{season.current_is_manual ? ' (elegida a mano)' : ' (automática por fechas)'}.</p>
+        ) : (
+          <div>
+            <label className="flex items-center gap-2"><input type="checkbox" className="size-5 accent-[var(--org-accent)]" checked={f.is_current} onChange={(e) => setF({ ...f, is_current: e.target.checked })} /> Hacerla la actual ahora (a mano)</label>
+            <p className="mt-1 text-xs text-muted">Si no la marca, se vuelve la actual sola cuando hoy esté dentro de sus fechas.</p>
+          </div>
+        )}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
           <button className="btn-primary" disabled={m.isPending || f.name.trim().length < 2}>{m.isPending ? 'Guardando…' : 'Guardar'}</button>

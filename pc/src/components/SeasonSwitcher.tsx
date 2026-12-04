@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarRange, Check, ChevronDown } from 'lucide-react'
 import { useSport } from '../lib/sport'
+import { seasonStatus, seasonTitle } from '../lib/seasons'
+import type { Season } from '../lib/types'
 
 /**
  * Temporada que se está viendo: la actual (con la marca «Actual») y las pasadas en las que el miembro tiene equipos.
@@ -27,13 +29,13 @@ export function SeasonSwitcher({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
   const face = (
     <>
       <CalendarRange className={lg ? 'size-5' : 'size-4'} aria-hidden />
-      <span className={`font-semibold ${lg ? 'text-base' : 'text-sm'}`}>{season.name}</span>
-      <SeasonTag current={season.is_current} />
+      <span className={`font-semibold ${lg ? 'text-base' : 'text-sm'}`}>{seasonTitle(season)}</span>
+      <SeasonTag s={season} />
       {many && <ChevronDown className="size-4 text-muted" aria-hidden />}
     </>
   )
   const box = `inline-flex shrink-0 items-center gap-2 rounded-full border bg-surface text-ink ${season.is_current ? 'border-line' : 'border-ppd-star'} ${lg ? 'min-h-12 px-4' : 'min-h-9 px-3'}`
-  const label = `Temporada: ${season.name}${season.is_current ? ' (actual)' : ' (pasada)'}`
+  const label = `Temporada: ${season.name} (${tagText(season).toLowerCase()})`
 
   if (!many) return <div className={box} aria-label={label}>{face}</div>
 
@@ -49,8 +51,8 @@ export function SeasonSwitcher({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
             <li key={s.id} role="option" aria-selected={s.id === season.id}>
               <button type="button" className="flex min-h-12 w-full items-center gap-3 px-4 text-left hover:bg-black/5"
                 onClick={() => { selectSeason(s.id); setOpen(false) }}>
-                <span className="flex-1 font-semibold">{s.name}</span>
-                <SeasonTag current={s.is_current} />
+                <span className="flex-1 font-semibold">{seasonTitle(s)}</span>
+                <SeasonTag s={s} />
                 {s.id === season.id ? <Check className="size-5 text-org-accent" aria-hidden /> : <span className="size-5" />}
               </button>
             </li>
@@ -61,8 +63,15 @@ export function SeasonSwitcher({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
   )
 }
 
-function SeasonTag({ current }: { current: boolean }) {
-  return current
-    ? <span className="chip bg-ok-bg px-2 py-0.5 text-[11px] text-ok"><span className="mr-1 inline-block size-1.5 rounded-full bg-ok align-middle" aria-hidden />Actual</span>
-    : <span className="chip bg-warn-bg px-2 py-0.5 text-[11px] text-warn-ink">Pasada</span>
+/** Actual (la marcada en Administración) · si no: En curso / Próxima / Pasada según sus fechas. */
+function tagText(s: Season): string {
+  if (s.is_current) return 'Actual'
+  const st = seasonStatus(s)
+  return st === 'in_progress' ? 'En curso' : st === 'upcoming' ? 'Próxima' : 'Pasada'
+}
+
+function SeasonTag({ s }: { s: Season }) {
+  const t = tagText(s)
+  if (t === 'Actual') return <span className="chip bg-ok-bg px-2 py-0.5 text-[11px] text-ok"><span className="mr-1 inline-block size-1.5 rounded-full bg-ok align-middle" aria-hidden />Actual</span>
+  return <span className={`chip px-2 py-0.5 text-[11px] ${t === 'Pasada' ? 'bg-warn-bg text-warn-ink' : 'bg-info-bg text-info-ink'}`}>{t}</span>
 }

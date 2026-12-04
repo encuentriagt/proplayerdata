@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { seasonTitle } from '../lib/seasons'
 import { addDays } from 'date-fns'
 import { CalendarDays, Dumbbell, Shield, Trophy, Users } from 'lucide-react'
 import { useAuth } from '../lib/auth'
@@ -125,8 +126,8 @@ function PastSeason() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] bg-warn-bg p-4 text-warn-ink">
-        <p><strong>Está viendo la temporada {season?.name}</strong>{period && ` (${period})`}. Partidos, entrenos, calendario y equipos muestran los de esa temporada.</p>
-        {current && <button className="btn-secondary min-h-10 text-sm" onClick={() => selectSeason(current.id)}>Volver a la actual ({current.name})</button>}
+        <p><strong>Está viendo: {season ? seasonTitle(season) : ''}</strong>{period && ` (${period})`}. Partidos, entrenos, calendario y equipos muestran los de esa temporada.</p>
+        {current && <button className="btn-secondary min-h-10 text-sm" onClick={() => selectSeason(current.id)}>Volver a la actual ({seasonTitle(current)})</button>}
       </div>
       {q.isLoading ? <Spinner /> : q.error ? <ErrorAlert error={q.error} /> : (
         <div className="grid gap-8 lg:grid-cols-2">

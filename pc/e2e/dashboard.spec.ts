@@ -26,7 +26,12 @@ test('Dashboard del admin: cuántos partidos tienen la asistencia publicada, cu�
 
   await page.goto('/colegio-demo/admin')
   await expect(page).toHaveURL(/\/admin\/dashboard$/)
-  await page.getByLabel('Periodo').selectOption('last30')
+  // Periodo: la temporada actual y también las que ya empezaron (sin «Temporada temporada»)
+  const periodo = page.getByLabel('Periodo')
+  await expect(periodo.locator('option')).toHaveText(['Temporada 2026-2027 (actual)', 'Temporada 2025', 'Este mes', 'Últimos 30 días', 'Elegir fechas'])
+  await periodo.selectOption({ label: 'Temporada 2025' })
+  await expect.poll(() => api.calls.filter((c) => c.path.endsWith('/reports/attendance')).at(-1)?.query.get('from')).toBe('2025-01-15')
+  await periodo.selectOption('last30')
   await expect(page.getByText('Partidos jugados')).toBeVisible()
   const tile = (label: string) => page.locator('.card', { has: page.getByText(label, { exact: true }) })
   await expect(tile('Partidos jugados')).toContainText('3')

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ConfirmDialog } from './ConfirmDialog'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { CalendarDays, Dumbbell, Home, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, Shield, Trophy, Users, X } from 'lucide-react'
 import { useVisibleTabs } from '../pages/admin/AdminLayout'
@@ -31,6 +32,7 @@ export function OrgLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
+  const [confirmLogout, setConfirmLogout] = useState(false)
   // Escritorio: el menú lateral empieza plegado (solo íconos) cada vez que se entra.
   const [wide, setWide] = useState(false)
 
@@ -66,7 +68,10 @@ export function OrgLayout() {
   const ctx: OrgContextValue = { slug, branding: branding.data, role, can }
   const roleLabel = memberships.find((m) => m.role === role)?.role_label ?? ''
 
-  const onLogout = async () => {
+  // «Cerrar sesión» pide confirmación antes de salir.
+  const onLogout = () => { setOpen(false); setConfirmLogout(true) }
+  const doLogout = async () => {
+    setConfirmLogout(false)
     await logout()
     navigate(`/${slug}/login`, { replace: true })
   }
@@ -153,6 +158,10 @@ export function OrgLayout() {
           <footer className="px-4 py-5 text-center print:hidden lg:hidden"><PoweredBy /></footer>
         </div>
       </div>
+      <ConfirmDialog open={confirmLogout} title="¿Cerrar sesión?" confirmLabel="Cerrar sesión"
+        onConfirm={() => void doLogout()} onCancel={() => setConfirmLogout(false)}>
+        Tendrá que volver a ingresar con su correo y contraseña.
+      </ConfirmDialog>
     </OrgContext.Provider>
   )
 }

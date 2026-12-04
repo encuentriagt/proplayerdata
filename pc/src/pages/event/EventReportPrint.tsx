@@ -71,12 +71,7 @@ export function EventReportPrint({ branding, event, report, generatedAt }: { bra
           <div className={`rp-k ${absentN ? 'no' : ''}`}><div className="l">No asistieron</div><div className="n">{absentN}</div><div className="s">{report.rows.filter((r) => r.attendance === 'late').length} llegaron tarde</div></div>
           <div className="rp-k dk"><div className="l">Asistencia</div><div className="n">{t.called ? `${Math.round((t.attended / t.called) * 100)} %` : '—'}</div><div className="s">de los convocados</div></div>
         </div>
-      ) : <div className="rp-kpi">
-        <div className="rp-k"><div className="l">Convocados</div><div className="n">{t.called}</div><div className="s">de {report.rows.length} jugadores</div></div>
-        <div className="rp-k ok"><div className="l">Asistieron</div><div className="n">{t.attended}</div><div className="s">asiste o llegó tarde</div></div>
-        <div className="rp-k"><div className="l">Jugaron</div><div className="n">{t.played}</div><div className="s">{report.subs.length} {report.subs.length === 1 ? 'cambio' : 'cambios'}</div></div>
-        <div className="rp-k dk"><div className="l">{cols[0]?.label ?? 'Puntos'}</div><div className="n">{t.stats[cols[0]?.code] ?? 0}</div><div className="s">{cols.slice(1, 3).map((c) => `${t.stats[c.code] ?? 0} ${c.label.toLowerCase()}`).join(' · ')}</div></div>
-      </div>}
+      ) : <div className="mr-gap" aria-hidden />}
 
       <div className="rp-sec"><h2>Jugadores</h2><span>{m ? 'Asistencia, minutos y estadísticas de cada jugador' : 'Asistencia de cada jugador'}</span></div>
       <table className="mr-tbl">
@@ -142,6 +137,7 @@ const CSS = `
 .mr-score .tm.r{text-align:left}
 .mr-score b{font:italic 800 44pt/.9 var(--cond);color:var(--goldl)}
 .mr-score i{font:italic 800 26pt/1 var(--cond);color:#8A8582;font-style:normal}
+.mr-gap{height:12pt}
 .mr-sub{position:relative;margin:4pt 0 0;font-size:10pt;color:#E8E5E2;font-weight:600}
 .mr-tbl td.c-note{font-size:7.5pt;color:var(--gray)}
 .mr-pen{position:relative;margin:0 0 2pt;text-align:center;font-size:8pt;color:#E8E5E2;font-weight:600}

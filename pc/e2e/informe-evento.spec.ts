@@ -55,6 +55,8 @@ for (const [rol, email] of [['coach', 'coach@demo.gt'], ['org_admin', 'admin@dem
     await expect(ana.locator('td.c-s').first()).toHaveText('2')
     await expect(pdf.locator('tr', { hasText: 'Luis Pérez' })).toContainText('Lesión')
     await expect(pdf).toContainText('Convocados que no asistieron')
+    // Sin la fila de indicadores (Convocados / Asistieron / Jugaron / Gol)
+    await expect(pdf.locator('.rp-kpi')).toHaveCount(0)
   })
 }
 

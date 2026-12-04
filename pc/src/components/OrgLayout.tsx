@@ -11,7 +11,7 @@ import { OrgLogo, PoweredBy } from './OrgLogo'
 import { BackLink } from './BackLink'
 import { SportProvider } from '../lib/sport'
 import { MenuWideContext } from '../lib/menu'
-import { useMySeasons, useOrgSports, useTeams } from '../lib/queries'
+import { useOrgSports, useSeasons, useTeams } from '../lib/queries'
 import { ApiError } from '../lib/api'
 import { OrgMissing } from '../pages/OrgAuthShell'
 
@@ -160,7 +160,8 @@ export function OrgLayout() {
 function WithSport({ slug, children }: { slug: string; children: ReactNode }) {
   const sports = useOrgSports()
   const teams = useTeams()
-  const seasons = useMySeasons()
+  // Todas las temporadas de la organización (la actual y las que ya empezaron), tenga o no equipos el miembro.
+  const seasons = useSeasons()
   return (
     <SportProvider slug={slug} sports={sports.data ?? []} teams={teams.data ?? []} seasons={seasons.data ?? []} loading={sports.isLoading}>
       {children}

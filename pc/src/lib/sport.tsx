@@ -23,12 +23,11 @@ const SportContext = createContext<SportContextValue | null>(null)
 const key = (slug: string) => `ppd.pc.sport.${slug}`
 const seasonKey = (slug: string) => `ppd.pc.season.${slug}`
 
-/** Temporadas que se muestran: la actual y las que ya empezaron y tienen equipos del miembro. Actual primero; luego la más reciente. */
-export function memberSeasons(all: Season[], teams: Team[]): Season[] {
+/** Temporadas que se muestran: la actual y todas las que ya empezaron (pedido del dueño: siempre el listado). Actual primero; luego la más reciente. */
+export function memberSeasons(all: Season[]): Season[] {
   const today = ymd(nowGt())
-  const withTeams = new Set(teams.map((t) => t.season?.id).filter((id): id is number => !!id))
   return all
-    .filter((s) => s.is_current || (withTeams.has(s.id) && (!s.starts_on || s.starts_on <= today)))
+    .filter((s) => s.is_current || !s.starts_on || s.starts_on <= today)
     .sort((a, b) => Number(b.is_current) - Number(a.is_current) || (b.starts_on ?? '').localeCompare(a.starts_on ?? ''))
 }
 
@@ -49,7 +48,7 @@ export function SportProvider({ slug, sports, teams, seasons: allSeasons, loadin
   }, [selected, selectedId])
 
   const value = useMemo<SportContextValue>(() => {
-    const seasons = memberSeasons(allSeasons, teams)
+    const seasons = memberSeasons(allSeasons)
     const season = seasons.find((s) => s.id === seasonId) ?? seasons.find((s) => s.is_current) ?? seasons[0] ?? null
     const sportTeams = selected ? teams.filter((t) => t.sport.id === selected.id && inSeason(t, season)) : []
     return {

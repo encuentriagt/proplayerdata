@@ -34,7 +34,7 @@ test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven
   // La ficha pendiente del partido de 2025 no aparece en la temporada actual
   await expect(page.getByText('No tiene partidos pendientes de ficha.')).toBeVisible()
 
-  // Lista: la actual primero y las pasadas con equipos del coach (no la 2030, futura, ni otras sin equipos)
+  // Lista: la actual primero y todas las que ya empezaron (no la 2030, futura)
   await picker.click()
   const options = page.getByRole('listbox', { name: 'Elegir temporada' }).getByRole('option')
   await expect(options).toHaveCount(2)
@@ -53,7 +53,7 @@ test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven
   await expect(page.getByText(/Liceo Nuevo/)).toHaveCount(0)
   const seasonCall = api.calls.find((c) => c.path.endsWith('/events') && c.query.get('season_id') === '2')
   expect(seasonCall?.query.get('page')).toBe('1')
-  expect(api.calls.some((c) => c.path.endsWith('/seasons') && c.query.get('mine') === '1')).toBe(true)
+  expect(api.calls.some((c) => c.path.endsWith('/seasons') && !c.query.get('mine'))).toBe(true)
 
   // Partidos: todos los de esa temporada, sin «Próximos/Anteriores» ni «Nuevo partido»
   await page.goto('/colegio-demo/partidos')
@@ -72,4 +72,18 @@ test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven
   await page.getByRole('button', { name: /^Volver a la actual/ }).click()
   await expect(page.getByText(/Liceo Nuevo/)).toBeVisible()
   await expect(page.getByText(/Está viendo:/)).toHaveCount(0)
+})
+
+test('Temporadas: el listado sale aunque el coach no tenga equipos en las pasadas', async ({ page }) => {
+  mockApi(page)
+  await page.goto('/colegio-demo/login')
+  await page.getByLabel('Correo electrónico').fill('coach@demo.gt')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Secreta12345')
+  await page.getByRole('button', { name: 'Ingresar' }).click()
+  await expect(page.getByRole('heading', { name: /Hola/ })).toBeVisible()
+  const picker = page.getByRole('button', { name: /^Temporada: 2026-2027 \(actual\)\. Cambiar temporada/ })
+  await picker.click()
+  const options = page.getByRole('listbox', { name: 'Elegir temporada' }).getByRole('option')
+  await expect(options).toHaveCount(2)
+  await expect(options.nth(1)).toContainText('2025')
 })

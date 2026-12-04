@@ -3,18 +3,26 @@ import type { EventDetail } from './types'
 export type StepTab = 'convocatoria' | 'asistencia' | 'ficha'
 export const STEP_LABEL: Record<StepTab, string> = { convocatoria: 'Convocatoria', asistencia: 'Asistencia', ficha: 'Ficha del partido' }
 
-type Ev = Pick<EventDetail, 'callups' | 'attendance' | 'result_published_at'>
+type Ev = Pick<EventDetail, 'callups' | 'attendance' | 'result_published_at'> & { type?: EventDetail['type'] }
 
 /** Paso 1 listo: hay al menos un convocado guardado. */
 export function callupsDone(e: Ev): boolean {
   return e.callups.some((c) => c.status === 'called')
 }
 
-/** Paso 2 listo: todos los convocados tienen su asistencia guardada. */
+/**
+ * Paso 2 listo: todos los convocados tienen su asistencia guardada y, en partidos,
+ * quien llegó (Asiste o Llegó tarde) tiene marcado Titular o Suplente.
+ */
 export function attendanceDone(e: Ev): boolean {
   const called = e.callups.filter((c) => c.status === 'called').map((c) => c.player_id)
-  const marked = new Set(e.attendance.map((a) => a.player_id))
-  return called.length > 0 && called.every((id) => marked.has(id))
+  const byId = new Map(e.attendance.map((a) => [a.player_id, a]))
+  return called.length > 0 && called.every((id) => {
+    const a = byId.get(id)
+    if (!a) return false
+    if (e.type !== 'match' || (a.status !== 'present' && a.status !== 'late')) return true
+    return a.is_starter === true || a.is_starter === false
+  })
 }
 
 export function stepDone(e: Ev, tab: StepTab): boolean {

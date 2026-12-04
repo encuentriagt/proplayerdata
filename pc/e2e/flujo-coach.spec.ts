@@ -61,6 +61,7 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   await page.getByRole('dialog').getByRole('button', { name: 'Ir a Asistencia' }).click()
   await expect(page.getByRole('tab', { name: /Paso 2: Asistencia/ })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: /Todos asisten/ }).click()
+  await page.getByRole('group', { name: 'Titular o suplente: Ana López' }).getByRole('button', { name: 'Titular' }).click()
   await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
   await page.getByRole('dialog').getByRole('button').last().click()
   await expect(page.getByRole('tab', { name: /Paso 2: Asistencia \(listo\)/ })).toBeVisible()
@@ -103,7 +104,7 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   expect(sheet.headers['idempotency-key']).toBeTruthy()
   expect(sheet.body).toMatchObject({
     score_us: 2, score_them: 1, publish: true,
-    lineup: [{ player_id: 15, is_starter: false, sport_position_id: 3, jersey_number: 9, minutes_played: null }],
+    lineup: [{ player_id: 15, is_starter: true, sport_position_id: 3, jersey_number: 9, minutes_played: 80 }],
     actions: [{ stat_code: 'goal', player_id: 15, value: 1 }, { stat_code: 'goal', player_id: 15, value: 1 }],
   })
   // Al publicar se borra el borrador local
@@ -276,7 +277,7 @@ test('Ficha: cada gol del rival se le suma como gol en contra al portero (solo a
     const id = (await r.json()).data.id
     // Paso 2 (asistencia) antes de la ficha
     await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ records: [{ player_id: 15, status: 'present' }, { player_id: 18, status: 'present' }] }) })
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: false }] }) })
     return id
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
@@ -318,7 +319,7 @@ test('Ficha: si empatan, «Se fueron a penales» abre la sección de penales apa
     const id = (await r.json()).data.id
     // Paso 2 (asistencia) antes de la ficha
     await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ records: [{ player_id: 15, status: 'present' }, { player_id: 18, status: 'present' }] }) })
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: false }] }) })
     return id
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)

@@ -18,7 +18,7 @@ async function crearPartido(page: Page, publish = true) {
     const id = (await r.json()).data.id as number
     // Paso 2 (asistencia) antes de la ficha
     await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ records: [{ player_id: 15, status: 'present' }, { player_id: 18, status: 'present' }] }) })
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: false }] }) })
     return id
   }, publish)
 }

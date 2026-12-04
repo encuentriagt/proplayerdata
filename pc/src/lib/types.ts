@@ -36,6 +36,8 @@ export interface OrgPermissions {
   /** "all" (admin: todos los activados) | ids de deportes donde puede crear equipos | [] */
   create_teams: 'all' | number[]
   delete_players: boolean
+  /** Borrar partidos y entrenos: solo el admin (el coach solo cancela). Si la API aún no lo manda, se usa el rol. */
+  delete_events?: boolean
   /** Solo admin: registrar jugador sin equipo. */
   create_players_without_team: boolean
   director_scope: { sport_ids: number[]; team_ids: number[] } | null

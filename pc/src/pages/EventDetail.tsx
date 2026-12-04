@@ -22,7 +22,9 @@ const STEP_NUMBER: Record<Tab, number> = { convocatoria: 1, asistencia: 2, ficha
 export function EventDetailPage() {
   const { id } = useParams()
   const eventId = Number(id)
-  const { slug, branding } = useOrg()
+  const { slug, branding, role, can } = useOrg()
+  // Borrar: solo el admin; el coach (y el director) solo cancelan.
+  const canDelete = can.delete_events ?? role === 'org_admin'
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const ev = useEvent(eventId)
@@ -165,10 +167,10 @@ export function EventDetailPage() {
                 <button className="btn-secondary" onClick={() => setConfirm('cancel')}><CalendarX className="size-4" aria-hidden /> Cancelar actividad</button>
               </>
             )}
-            {!e.result_published_at && (e.is_draft || e.status === 'cancelled') && (
+            {canDelete && !e.result_published_at && (e.is_draft || e.status === 'cancelled') && (
               <button className="btn-ghost text-red-700" onClick={() => setConfirm('delete')}><Trash2 className="size-4" aria-hidden /> Borrar</button>
             )}
-            {!e.result_published_at && !e.is_draft && e.status === 'scheduled' && (
+            {canDelete && !e.result_published_at && !e.is_draft && e.status === 'scheduled' && (
               <p className="w-full text-sm text-black/60">Para borrarlo, primero cancele la actividad (se avisará a los padres).</p>
             )}
           </div>
@@ -229,7 +231,7 @@ export function EventDetailPage() {
         onCancel={() => setLockPopup(null)}>
         {lockPopup && lockOf(lockPopup) === 'convocatoria'
           ? 'Para llenar este paso, primero guarde la convocatoria (al menos un convocado). Puede ver este paso, pero no editarlo.'
-          : 'Para llenar la ficha del partido, primero guarde la asistencia de todos los convocados. Puede ver la ficha, pero no editarla.'}
+          : 'Para llenar la ficha del partido, primero guarde la asistencia de todos los convocados, con Titular o Suplente para quien llegó. Puede ver la ficha, pero no editarla.'}
       </ConfirmDialog>
       <ConfirmDialog open={confirmPublish} title="¿Publicar este partido?" confirmLabel="Publicar" busy={publish.isPending}
         onConfirm={() => publish.mutate()} onCancel={() => setConfirmPublish(false)}>

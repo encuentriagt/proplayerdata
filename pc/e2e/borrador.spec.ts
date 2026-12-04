@@ -258,7 +258,7 @@ test('Entreno recurrente: lunes y miércoles por 1 mes, con vista previa', async
   const api = mockApi(page)
   await entrar(page)
   await page.goto('/colegio-demo/eventos/nuevo?tipo=training')
-  await fechaHora(page, '2026-12-02', '15:30') // miércoles
+  await fechaHora(page, '2027-12-01', '15:30') // miércoles (fecha futura fija: la serie debe empezar hoy o después)
   await page.getByLabel('Lugar').fill('Gimnasio')
   await page.getByRole('checkbox', { name: 'Se repite' }).check()
   // Por defecto, el día de la fecha elegida (miércoles) y "1 mes"; no hay "Fin de temporada"
@@ -266,10 +266,10 @@ test('Entreno recurrente: lunes y miércoles por 1 mes, con vista previa', async
   await expect(page.getByRole('button', { name: '1 mes' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: /Fin de temporada/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'lunes' }).click()
-  // 2 dic → 2 ene: mié 2, 9, 16, 23, 30 y lun 7, 14, 21, 28 = 9
-  await expect(page.getByText(/Se crearán 9 entrenos, cada lunes y miércoles, del Miércoles 2 de diciembre al Miércoles 30 de diciembre/)).toBeVisible()
+  // 1 dic → 1 ene: mié 1, 8, 15, 22, 29 y lun 6, 13, 20, 27 = 9
+  await expect(page.getByText(/Se crearán 9 entrenos, cada lunes y miércoles, del Miércoles 1 de diciembre al Miércoles 29 de diciembre/)).toBeVisible()
   await page.getByRole('button', { name: 'Ver fechas' }).click()
-  await expect(page.getByText(/mié 2 dic · lun 7 dic/)).toBeVisible()
+  await expect(page.getByText(/mié 1 dic · lun 6 dic/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Crear 9 entrenos' })).toBeDisabled()
   await convocar(page)
   await convocar(page, 'Luis Pérez')
@@ -277,7 +277,7 @@ test('Entreno recurrente: lunes y miércoles por 1 mes, con vista previa', async
   await page.getByRole('button', { name: 'Crear 9 entrenos' }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByText('Se enviará este aviso a la App de los padres o encargados de los 2 convocados')).toBeVisible()
-  await expect(dlg.getByText('«Se programaron 9 entrenos de Sub-15 Masculino: lunes y miércoles, 3:30 p. m., del 2 de diciembre al 30 de diciembre.»')).toBeVisible()
+  await expect(dlg.getByText('«Se programaron 9 entrenos de Sub-15 Masculino: lunes y miércoles, 3:30 p. m., del 1 de diciembre al 29 de diciembre.»')).toBeVisible()
   // Cancelar no crea nada
   await dlg.getByRole('button', { name: 'Cancelar' }).click()
   expect(api.calls.some((c) => c.method === 'POST' && c.path.endsWith('/events/series'))).toBe(false)
@@ -285,7 +285,7 @@ test('Entreno recurrente: lunes y miércoles por 1 mes, con vista previa', async
   await page.getByRole('dialog').getByRole('button', { name: 'Crear 9 y avisar' }).click()
   await expect(page.getByText('Se crearon 9 entrenos.')).toBeVisible()
   const post = api.calls.find((c) => c.method === 'POST' && c.path.endsWith('/events/series'))!
-  expect(post.body).toMatchObject({ team_id: 1, type: 'training', from: '2026-12-02', until: '2027-01-02', weekdays: [1, 3], time: '15:30', location: 'Gimnasio', notify: true,
+  expect(post.body).toMatchObject({ team_id: 1, type: 'training', from: '2027-12-01', until: '2028-01-01', weekdays: [1, 3], time: '15:30', location: 'Gimnasio', notify: true,
     callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] })
   expect(post.headers['idempotency-key']).toBeTruthy()
 })
@@ -294,7 +294,7 @@ test('Entreno recurrente: sin días no se puede crear', async ({ page }) => {
   mockApi(page)
   await entrar(page)
   await page.goto('/colegio-demo/eventos/nuevo?tipo=training')
-  await fechaHora(page, '2026-12-02', '15:30')
+  await fechaHora(page, '2027-12-01', '15:30')
   await page.getByRole('checkbox', { name: 'Se repite' }).check()
   await page.getByRole('button', { name: 'miércoles' }).click()
   await expect(page.getByText('Elija al menos un día.')).toBeVisible()

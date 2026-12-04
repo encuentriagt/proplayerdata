@@ -40,6 +40,13 @@ test('Dashboard del admin: cuántos partidos tienen la asistencia publicada, cu�
   // Por coach: al entrar, en qué partidos falta
   const carlos = page.getByRole('button', { name: 'Carlos Coach: 1 de 3 con asistencia, faltan 2' })
   await carlos.click()
+  // Separadas: Ingresadas y No ingresadas
+  await expect(page.getByRole('heading', { name: 'Ingresadas (1)' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No ingresadas (2)' })).toBeVisible()
+  const ingresadas = page.getByRole('list', { name: 'Ingresadas de Carlos Coach' })
+  await expect(ingresadas.getByRole('listitem')).toHaveCount(1)
+  await expect(ingresadas.getByText(/Liceo Uno/)).toBeVisible()
+  await expect(ingresadas.getByText('Ingresada · 2 de 2')).toBeVisible()
   const pendientes = page.getByRole('list', { name: 'Pendientes de Carlos Coach' })
   await expect(pendientes.getByRole('listitem')).toHaveCount(2)
   await expect(pendientes.getByText('Sin asistencia')).toBeVisible()

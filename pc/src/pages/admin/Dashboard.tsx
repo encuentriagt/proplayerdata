@@ -57,8 +57,8 @@ export function AdminDashboard() {
   const data = report.data
   const eventsBy = useMemo(() => {
     const m = new Map<number, AttendanceReportEvent[]>()
+    // Todas las actividades de cada coach: se muestran separadas en «Ingresadas» y «No ingresadas».
     for (const e of data?.events ?? []) {
-      if (e.status === 'done') continue
       for (const id of e.coach_ids) m.set(id, [...(m.get(id) ?? []), e])
     }
     m.forEach((list) => list.sort((a, b) => b.starts_at.localeCompare(a.starts_at)))
@@ -140,7 +140,7 @@ export function AdminDashboard() {
               <h3 id="coaches-h" className="title text-xl">Por coach</h3>
               <ul className="space-y-2">
                 {[...data.coaches].sort((a, b) => a.percent - b.percent).map((c) => (
-                  <CoachRow key={c.user_id} c={c} pending={eventsBy.get(c.user_id) ?? []} open={open.has(c.user_id) || printing} onToggle={() => toggle(c.user_id)} />
+                  <CoachRow key={c.user_id} c={c} events={eventsBy.get(c.user_id) ?? []} open={open.has(c.user_id) || printing} onToggle={() => toggle(c.user_id)} />
                 ))}
               </ul>
             </section>
@@ -161,13 +161,14 @@ function Tile({ label, value, tone, hint }: { label: string; value: number | str
   )
 }
 
-function CoachRow({ c, pending, open, onToggle }: { c: AttendanceReportCoach; pending: AttendanceReportEvent[]; open: boolean; onToggle: () => void }) {
-  const { slug } = useOrg()
+function CoachRow({ c, events, open, onToggle }: { c: AttendanceReportCoach; events: AttendanceReportEvent[]; open: boolean; onToggle: () => void }) {
   const faltan = c.missing + c.partial
+  const ingresadas = events.filter((e) => e.status === 'done')
+  const noIngresadas = events.filter((e) => e.status !== 'done')
   return (
     <li className="card overflow-hidden print:break-inside-avoid print:border print:border-line print:shadow-none">
       <button type="button" className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 p-3 text-left hover:bg-black/[0.02]"
-        aria-expanded={open} aria-label={`${c.name}: ${c.done} de ${c.events} con asistencia, faltan ${faltan}`} onClick={onToggle} disabled={!faltan}>
+        aria-expanded={open} aria-label={`${c.name}: ${c.done} de ${c.events} con asistencia, faltan ${faltan}`} onClick={onToggle} disabled={!events.length}>
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">{c.name}</span>
           <span className="block truncate text-xs text-muted">{c.teams.map((t) => t.name).join(' · ')}</span>
@@ -178,22 +179,38 @@ function CoachRow({ c, pending, open, onToggle }: { c: AttendanceReportCoach; pe
           <span className="h-2 flex-1 overflow-hidden rounded-full bg-black/10"><span className="block h-full rounded-full bg-ok" style={{ width: `${c.percent}%` }} /></span>
           <span className="num w-10 text-right text-sm">{c.percent}%</span>
         </span>
-        {faltan > 0 && <ChevronDown className={`size-5 shrink-0 text-muted transition print:hidden ${open ? 'rotate-180' : ''}`} aria-hidden />}
+        {events.length > 0 && <ChevronDown className={`size-5 shrink-0 text-muted transition print:hidden ${open ? 'rotate-180' : ''}`} aria-hidden />}
       </button>
-      {open && faltan > 0 && (
-        <ul className="divide-y divide-line border-t border-line bg-paper/60" aria-label={`Pendientes de ${c.name}`}>
-          {pending.map((e) => (
+      {open && events.length > 0 && (
+        <div className="border-t border-line bg-paper/60">
+          <EventGroup title="Ingresadas" tone="ok" list={ingresadas} label={`Ingresadas de ${c.name}`} empty="Ninguna todavía." />
+          <EventGroup title="No ingresadas" tone="err" list={noIngresadas} label={`Pendientes de ${c.name}`} empty="Ninguna: todas están al día." />
+        </div>
+      )}
+    </li>
+  )
+}
+
+/** Una de las dos listas del coach: «Ingresadas» (asistencia completa publicada) o «No ingresadas» (sin asistencia o incompleta). */
+function EventGroup({ title, tone, list, label, empty }: { title: string; tone: 'ok' | 'err'; list: AttendanceReportEvent[]; label: string; empty: string }) {
+  const { slug } = useOrg()
+  return (
+    <section className="print:break-inside-avoid" aria-label={`${title} (${list.length})`}>
+      <h4 className={`caps border-b border-line px-3 pt-3 pb-1.5 text-[12px] ${tone === 'ok' ? 'text-ok' : 'text-err'}`}>{title} ({list.length})</h4>
+      {!list.length ? <p className="px-3 py-2 text-sm text-muted">{empty}</p> : (
+        <ul className="divide-y divide-line" aria-label={label}>
+          {list.map((e) => (
             <li key={e.id} className="flex flex-col gap-1 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:gap-3 print:flex-row print:items-center print:gap-3">
               <span className="shrink-0 text-muted sm:w-28 print:w-28">{fmt(e.starts_at, "d 'de' MMM yyyy")}</span>
               <Link to={`/${slug}/eventos/${e.id}?tab=asistencia`} className="min-w-0 flex-1 font-semibold hover:underline print:no-underline">{e.display_title}</Link>
               <span className="text-xs text-muted">{e.team.name}</span>
-              <span className={`chip w-fit px-2 py-0.5 text-[12px] ${e.status === 'missing' ? 'bg-err-bg text-err' : 'bg-warn-bg text-warn-ink'}`}>
-                {e.status === 'missing' ? 'Sin asistencia' : `Incompleta · ${e.marked} de ${e.called}`}
+              <span className={`chip w-fit px-2 py-0.5 text-[12px] ${e.status === 'done' ? 'bg-ok-bg text-ok' : e.status === 'missing' ? 'bg-err-bg text-err' : 'bg-warn-bg text-warn-ink'}`}>
+                {e.status === 'done' ? `Ingresada · ${e.marked} de ${e.called}` : e.status === 'missing' ? 'Sin asistencia' : `Incompleta · ${e.marked} de ${e.called}`}
               </span>
             </li>
           ))}
         </ul>
       )}
-    </li>
+    </section>
   )
 }

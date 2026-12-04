@@ -51,7 +51,7 @@ export function AdminDashboard() {
   const tooLong = days > 400
   const report = useAttendanceReport({ from: tooLong ? '' : range.from, to: range.to, type: kind === 'all' ? undefined : kind, sport_id: sportId || undefined })
 
-  // «Descargar PDF»: impresión del navegador (Guardar como PDF) con el diseño de AttendanceReportPrint.
+  // «Descargar reporte»: impresión del navegador (Guardar como PDF) con el diseño de AttendanceReportPrint.
   useEffect(() => {
     const before = () => flushSync(() => setPrintAt(new Date()))
     const after = () => setPrintAt(null)
@@ -126,7 +126,7 @@ export function AdminDashboard() {
           </label>
         )}
         <button className="btn-primary ml-auto" disabled={!data} onClick={downloadPdf}>
-          <Download className="size-5" aria-hidden /> Descargar PDF
+          <Download className="size-5" aria-hidden /> Descargar reporte
         </button>
       </div>
       <p className="text-sm text-muted print:hidden">{periodText}</p>

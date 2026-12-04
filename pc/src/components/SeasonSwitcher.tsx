@@ -5,7 +5,7 @@ import { seasonStatus, seasonTitle } from '../lib/seasons'
 import type { Season } from '../lib/types'
 
 /**
- * Temporada que se está viendo: la actual (con la marca «Actual») y las pasadas en las que el miembro tiene equipos.
+ * Temporada que se está viendo: la actual (con la marca «Actual») y todas las que ya empezaron.
  * Al elegir una pasada, partidos, entrenos, calendario y equipos muestran los de esa temporada.
  */
 export function SeasonSwitcher({ size = 'sm' }: { size?: 'sm' | 'lg' }) {

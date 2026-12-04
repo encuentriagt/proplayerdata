@@ -66,12 +66,6 @@ export function useSeasonEvents(season: Season | null, params: { type?: EventTyp
   return { data, isLoading: q.isLoading, error: q.error, hasDates: true }
 }
 
-/** Temporadas del miembro (v1.29): la actual y las que tiene o tuvo equipos, sin las futuras. */
-export function useMySeasons() {
-  const { slug, path } = usePc()
-  return useQuery({ queryKey: [slug, 'seasons', 'mine'], queryFn: async () => (await request<Season[]>(path('seasons'), { query: { mine: 1 } })).data })
-}
-
 /** Vista previa del ciclo al elegir las fechas de una temporada (antes de guardar). */
 export function useSeasonCycle(starts_on: string, ends_on: string) {
   const { slug, path } = usePc()

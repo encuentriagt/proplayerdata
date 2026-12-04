@@ -9,8 +9,10 @@ import { useAttendanceReport, useOrgSports, useSeasons } from '../../lib/queries
 import type { AttendanceReportCoach, AttendanceReportEvent, EventType } from '../../lib/types'
 import { Empty, ErrorAlert, Spinner } from '../../components/ui'
 import { AttendanceReportPrint } from './AttendanceReportPrint'
+import { seasonTitle } from '../../lib/seasons'
 
-type Period = 'season' | 'month' | 'last30' | 'custom'
+// 'season' = la actual; `season:{id}` = otra temporada
+type Period = 'season' | `season:${number}` | 'month' | 'last30' | 'custom'
 type Kind = EventType | 'all'
 
 // «Todas» = partidos y entrenos (las actividades de tipo «otra» no cuentan en el reporte).
@@ -33,6 +35,9 @@ export function AdminDashboard() {
   const sports = useOrgSports()
   const today = ymd(nowGt())
   const current = seasons.data?.find((s) => s.is_current)
+  // Temporadas que ya empezaron (la actual primero; luego la más reciente)
+  const started = (seasons.data ?? []).filter((s) => s.is_current || (s.starts_on && s.starts_on <= today))
+    .sort((a, b) => Number(b.is_current) - Number(a.is_current) || (b.starts_on ?? '').localeCompare(a.starts_on ?? ''))
 
   const [period, setPeriod] = useState<Period>('season')
   const [custom, setCustom] = useState({ from: ymd(addDays(nowGt(), -30)), to: today })
@@ -46,10 +51,11 @@ export function AdminDashboard() {
     if (period === 'month') return { from: ymd(startOfMonth(nowGt())), to: today }
     if (period === 'last30') return { from: ymd(addDays(nowGt(), -30)), to: today }
     if (period === 'custom') return custom
-    // Temporada actual: desde su inicio hasta hoy (o su fin, si ya terminó). Sin fechas: últimos 30 días.
-    if (current?.starts_on) return { from: current.starts_on, to: current.ends_on && current.ends_on < today ? current.ends_on : today }
+    // Temporada: desde su inicio hasta hoy (o su fin, si ya terminó). Sin fechas: últimos 30 días.
+    const se = period === 'season' ? current : seasons.data?.find((s) => `season:${s.id}` === period)
+    if (se?.starts_on) return { from: se.starts_on, to: se.ends_on && se.ends_on < today ? se.ends_on : today }
     return { from: ymd(addDays(nowGt(), -30)), to: today }
-  }, [period, custom, current, today])
+  }, [period, custom, current, seasons.data, today])
 
   // La API acepta hasta 400 días (una temporada completa); con fechas a elegir se avisa antes de pedir.
   const days = Math.round((Date.parse(`${range.to}T12:00:00Z`) - Date.parse(`${range.from}T12:00:00Z`)) / 864e5)
@@ -111,7 +117,8 @@ export function AdminDashboard() {
         <label className="text-sm">
           <span className="label">Periodo</span>
           <select className="input min-h-11" value={period} onChange={(e) => setPeriod(e.target.value as Period)}>
-            <option value="season">{current ? `Temporada ${current.name}` : 'Temporada actual'}</option>
+            <option value="season">{current ? `${seasonTitle(current)} (actual)` : 'Temporada actual'}</option>
+            {started.filter((s) => !s.is_current).map((s) => <option key={s.id} value={`season:${s.id}`}>{seasonTitle(s)}</option>)}
             <option value="month">Este mes</option>
             <option value="last30">Últimos 30 días</option>
             <option value="custom">Elegir fechas</option>

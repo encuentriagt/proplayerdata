@@ -3,14 +3,25 @@ import { Pencil, Plus } from 'lucide-react'
 import { fmt } from '../../lib/dates'
 import { usePcMutation, useSeasonCycle, useSeasons } from '../../lib/queries'
 import type { Season, SeasonProgress } from '../../lib/types'
+import { seasonByDate, seasonStatus, seasonTitle } from '../../lib/seasons'
 import { Modal } from '../../components/Modal'
 import { Alert, Empty, ErrorAlert, Spinner, TextField, fieldError } from '../../components/ui'
+
+function StatusChip({ s }: { s: Season }) {
+  const st = seasonStatus(s)
+  if (!st) return null
+  return st === 'in_progress' ? <span className="chip bg-info-bg text-info-ink">En curso</span>
+    : st === 'upcoming' ? <span className="chip bg-info-bg text-info-ink">Próxima</span>
+      : <span className="chip bg-warn-bg text-warn-ink">Pasada</span>
+}
 
 const d = (s: string | null) => (s ? fmt(`${s}T12:00:00-06:00`, "d MMM yyyy") : '…')
 
 export function AdminSeasons() {
   const seasons = useSeasons()
   const [editing, setEditing] = useState<Season | 'new' | null>(null)
+  const byDate = seasonByDate(seasons.data ?? [])
+  const current = seasons.data?.find((s) => s.is_current)
   const makeCurrent = usePcMutation<Season>({ method: 'PATCH', path: (s) => `seasons/${s.id}`, body: () => ({ is_current: true }), invalidate: [['seasons'], ['teams']] })
 
   return (
@@ -20,6 +31,14 @@ export function AdminSeasons() {
         <button className="btn-primary" onClick={() => setEditing('new')}><Plus className="size-5" aria-hidden /> Nueva temporada</button>
       </div>
       <ErrorAlert error={makeCurrent.error} />
+      {byDate && !byDate.is_current && (
+        <div className="mb-3"><Alert tone="warning">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p>Hoy está dentro de las fechas de <strong>{seasonTitle(byDate)}</strong>, pero la actual es <strong>{current ? seasonTitle(current) : 'ninguna'}</strong>. La actual es la que ven por defecto coaches y padres.</p>
+            <button className="btn-secondary min-h-10 text-sm" disabled={makeCurrent.isPending} onClick={() => makeCurrent.mutate(byDate)}>Marcar {seasonTitle(byDate)} como actual</button>
+          </div>
+        </Alert></div>
+      )}
       {seasons.isLoading ? <Spinner /> : seasons.isError ? <ErrorAlert error={seasons.error} /> : !seasons.data?.length ? <Empty>Aún no hay temporadas.</Empty> : (
         <ul className="card divide-y divide-black/5">
           {seasons.data.map((s) => (
@@ -27,7 +46,7 @@ export function AdminSeasons() {
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-1.5 font-semibold">
                   {s.name}
-                  {s.is_current && <span className="chip bg-org text-on-org">Actual</span>}
+                  {s.is_current ? <span className="chip bg-org text-on-org">Actual</span> : <StatusChip s={s} />}
                   {s.cycle_label && <span className={`chip ${s.cycle === 'american' ? 'bg-info-bg text-info-ink' : 'bg-ok-bg text-ok'}`}>{s.cycle_label}</span>}
                 </p>
                 <p className="text-xs text-muted">{d(s.starts_on)} – {d(s.ends_on)}</p>

@@ -46,7 +46,7 @@ test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven
   // Con la temporada pasada se piden sus eventos con season_id (v1.29), no por bloques de fechas
 
   // Inicio de la temporada pasada: aviso y lo que se jugó y entrenó
-  await expect(page.getByText(/Está viendo la temporada 2025/)).toBeVisible()
+  await expect(page.getByText(/Está viendo: Temporada 2025/)).toBeVisible()
   await expect(page.getByRole('heading', { name: /Partidos \(1\)/ })).toBeVisible()
   await expect(page.getByText(/Liceo Viejo/)).toBeVisible()
   await expect(page.getByRole('heading', { name: /Entrenos \(1\)/ })).toBeVisible()
@@ -57,7 +57,7 @@ test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven
 
   // Partidos: todos los de esa temporada, sin «Próximos/Anteriores» ni «Nuevo partido»
   await page.goto('/colegio-demo/partidos')
-  await expect(page.getByText('Temporada 2025')).toBeVisible()
+  await expect(page.locator('p', { hasText: /^Temporada 2025$/ })).toBeVisible()
   await expect(page.getByText(/Liceo Viejo/)).toBeVisible()
   await expect(page.getByRole('tablist', { name: 'Periodo' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Nuevo partido' })).toHaveCount(0)
@@ -71,5 +71,5 @@ test('Temporadas: la actual marcada como «Actual»; al elegir una pasada se ven
   await page.goto('/colegio-demo')
   await page.getByRole('button', { name: /^Volver a la actual/ }).click()
   await expect(page.getByText(/Liceo Nuevo/)).toBeVisible()
-  await expect(page.getByText(/Está viendo la temporada/)).toHaveCount(0)
+  await expect(page.getByText(/Está viendo:/)).toHaveCount(0)
 })

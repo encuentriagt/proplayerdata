@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { seasonTitle } from '../lib/seasons'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useQueries } from '@tanstack/react-query'
 import { addDays, format } from 'date-fns'
@@ -84,7 +85,7 @@ export function EventList({ type }: { type: Kind }) {
 
   return (
     <>
-      <PageHeader title={t.title} subtitle={past ? `Temporada ${sport.season?.name}` : undefined} actions={
+      <PageHeader title={t.title} subtitle={past && sport.season ? seasonTitle(sport.season) : undefined} actions={
         <>
           <SeasonSwitcher />
           <SportSwitcher />
@@ -109,7 +110,7 @@ export function EventList({ type }: { type: Kind }) {
 
       {error ? <ErrorAlert error={error} /> : loading && !all.length ? <Spinner /> : !list.length ? (
         <Empty>
-          {past ? `No hay ${t.title.toLowerCase()} en la temporada ${sport.season?.name}.` : tab === 'proximos' ? t.ninguno : t.ningunoAntes}{' '}
+          {past ? `No hay ${t.title.toLowerCase()} en ${sport.season ? seasonTitle(sport.season) : 'esa temporada'}.` : tab === 'proximos' ? t.ninguno : t.ningunoAntes}{' '}
           {tab === 'proximos' && !past && <Link to={nuevoHref} className="font-semibold text-org-accent underline">{t.nuevo}</Link>}
         </Empty>
       ) : (

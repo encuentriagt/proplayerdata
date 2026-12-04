@@ -78,6 +78,10 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
   const missing = players.filter((p) => !sel[p.id]).length
   const counts = ATTENDANCE_ORDER.map((s) => [s, Object.values(sel).filter((v) => v === s).length] as const)
   const hasChanges = Object.keys(sel).length > 0 || Object.keys(initial).length > 0
+  // Para pasar a la ficha (paso 3): todos marcados y, en partidos, quien llegó con Titular o Suplente.
+  const noRole = isMatch ? players.filter((p) => canStart(sel[p.id]) && starter[p.id] !== true && starter[p.id] !== false) : []
+  const unmarked = players.filter((p) => !sel[p.id])
+  const pendingForSheet = isMatch && (noRole.length > 0 || unmarked.length > 0)
 
   return (
     <div className="space-y-3">
@@ -103,6 +107,15 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
       <button className="btn min-h-10 w-full border border-ink bg-transparent text-ink hover:bg-black/5" onClick={allPresent}>
         <Check className="size-4" aria-hidden /> Todos asisten
       </button>
+
+      {pendingForSheet && (
+        <Alert tone="warning">
+          Para habilitar la ficha del partido (paso 3) falta:
+          {unmarked.length > 0 && <> marcar la asistencia de <strong>{listNames(unmarked.map((p) => p.full_name))}</strong>{noRole.length > 0 ? ';' : '.'}</>}
+          {noRole.length > 0 && <> elegir Titular o Suplente de <strong>{listNames(noRole.map((p) => p.full_name))}</strong>.</>}
+          {' '}Luego guarde la asistencia.
+        </Alert>
+      )}
 
       <ul className="space-y-2">
         {players.map((p) => (
@@ -140,7 +153,7 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
               })()}
             </div>
             {canStart(sel[p.id]) && (
-              <div role="group" aria-label={`Titular o suplente: ${p.full_name}`} className="grid w-full grid-cols-2 gap-1 rounded-[10px] bg-[#e4e2e1] p-0.5 sm:ml-auto sm:w-[14.75rem]">
+              <div role="group" aria-label={`Titular o suplente: ${p.full_name}`} className={`grid w-full grid-cols-2 gap-1 rounded-[10px] bg-[#e4e2e1] p-0.5 sm:ml-auto sm:w-[14.75rem] ${noRole.includes(p) ? 'ring-2 ring-ppd-star' : ''}`}>
                 {([[true, 'Titular'], [false, 'Suplente']] as const).map(([v, t]) => (
                   <button key={t} type="button" aria-pressed={starter[p.id] === v} onClick={() => toggleStarter(p.id, v)}
                     className={`min-h-9 rounded-[8px] px-3 text-sm font-semibold ${starter[p.id] === v ? 'bg-surface text-ink shadow-sm' : 'text-muted'}`}>

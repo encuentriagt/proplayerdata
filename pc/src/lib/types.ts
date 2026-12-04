@@ -96,7 +96,11 @@ export interface SeasonCycleInfo {
   cycle_message: string | null
   progress: SeasonProgress | null
 }
-export interface Season extends Partial<SeasonCycleInfo> { id: number; name: string; starts_on: string | null; ends_on: string | null; is_current: boolean }
+export interface Season extends Partial<SeasonCycleInfo> {
+  id: number; name: string; starts_on: string | null; ends_on: string | null; is_current: boolean
+  /** v1.31: la actual la eligió el admin a mano (se respeta hasta que empiece otra temporada). Si no, es la automática por fechas. */
+  current_is_manual?: boolean
+}
 
 export type Gender = 'male' | 'female' | 'mixed'
 

@@ -110,9 +110,10 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
 
       {pendingForSheet && (
         <Alert tone="warning">
-          Para habilitar la ficha del partido (paso 3) falta:
-          {unmarked.length > 0 && <> marcar la asistencia de <strong>{listNames(unmarked.map((p) => p.full_name))}</strong>{noRole.length > 0 ? ';' : '.'}</>}
-          {noRole.length > 0 && <> elegir Titular o Suplente de <strong>{listNames(noRole.map((p) => p.full_name))}</strong>.</>}
+          Para habilitar la ficha del partido (paso 3) falta
+          {unmarked.length > 0 && ' marcar la asistencia de todos los convocados'}
+          {unmarked.length > 0 && noRole.length > 0 && ' y'}
+          {noRole.length > 0 && ' elegir Titular o Suplente de quien llegó (resaltado abajo)'}.
           {' '}Luego guarde la asistencia.
         </Alert>
       )}

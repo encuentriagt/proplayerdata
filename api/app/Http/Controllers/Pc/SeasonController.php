@@ -7,6 +7,7 @@ use App\Models\Organization;
 use App\Models\Season;
 use App\Support\Audit;
 use App\Support\OrgAccess;
+use App\Support\SeasonAuto;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,13 +44,18 @@ class SeasonController extends Controller
         $access->authorize($access->isAdmin());
         $data = $this->validated($request);
 
-        $season = DB::transaction(function () use ($organization, $data) {
-            if (! empty($data['is_current'])) {
-                $organization->seasons()->update(['is_current' => false]);
+        $manual = ! empty($data['is_current']);
+        $season = DB::transaction(function () use ($organization, $data, $manual) {
+            if ($manual) {
+                $organization->seasons()->update(['is_current' => false, 'current_manual_on' => null]);
+                $data['current_manual_on'] = now('America/Guatemala')->toDateString();
             }
 
             return $organization->seasons()->create($data);
         });
+        if (! $manual) {
+            SeasonAuto::apply($organization); // ¿la nueva incluye hoy?
+        }
         Audit::log('season.created', $season, ['name' => $season->name], $organization->id);
 
         return response()->json(['data' => $season->payload()], 201);
@@ -60,12 +66,18 @@ class SeasonController extends Controller
         $access->authorize($access->isAdmin());
         $data = $this->validated($request, true);
 
-        DB::transaction(function () use ($organization, $season, $data) {
-            if (! empty($data['is_current'])) {
-                $organization->seasons()->whereKeyNot($season->id)->update(['is_current' => false]);
+        $manual = ! empty($data['is_current']);
+        DB::transaction(function () use ($organization, $season, $data, $manual) {
+            if ($manual) {
+                // Elegida a mano: se respeta hasta que empiece otra temporada.
+                $organization->seasons()->whereKeyNot($season->id)->update(['is_current' => false, 'current_manual_on' => null]);
+                $data['current_manual_on'] = now('America/Guatemala')->toDateString();
             }
             $season->update($data);
         });
+        if (! $manual && (array_key_exists('starts_on', $data) || array_key_exists('ends_on', $data))) {
+            SeasonAuto::apply($organization);
+        }
         Audit::log('season.updated', $season, [], $organization->id);
 
         return response()->json(['data' => $season->fresh()->payload()]);

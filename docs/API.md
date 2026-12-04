@@ -150,6 +150,8 @@ Códigos y nombres de deporte en inglés (`soccer`/Soccer, `futsal`/Futsal, `bas
 | POST | `teams/{id}/roster` | quien trabaja el equipo | `{player_id, jersey_number?, sport_position_id?}` |
 | PATCH / DELETE | `teams/{id}/roster/{playerId}` | quien trabaja el equipo | `{jersey_number?, sport_position_id?, active?}` |
 
+**Temporada actual automática (v1.31):** la actual es la que incluye hoy (hora de Guatemala); si hay varias, la que empezó más tarde; si ninguna, se queda la que estaba. Se evalúa a diario a las 00:05 (cron `ppd:seasons-auto`) y al crear o editar fechas. Si el admin la elige a mano (`is_current: true` al crear o en `PATCH seasons/{id}`), se respeta hasta que empiece otra temporada después de ese día. Una sola actual; sin avisos. Cada temporada trae `current_is_manual`.
+
 ### Jugadores (menores: datos mínimos)
 | Método | Ruta | Quién | Notas |
 |---|---|---|---|

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { addDays, startOfMonth } from 'date-fns'
@@ -22,6 +22,11 @@ const day = (d: string) => fmt(`${d}T12:00:00-06:00`, "d 'de' MMM yyyy")
  * Dashboard del admin: en cuántas actividades ya jugadas cada coach registró y publicó la asistencia
  * (asiste, no asiste, lesión, no justificado, llegó tarde) y en cuáles falta. Se descarga en PDF (imprimir → Guardar como PDF).
  */
+/** Nombre del archivo del reporte: reporte_asistencia_ + fecha de descarga (hora de Guatemala). */
+export function reportFileName(d: Date): string {
+  return `reporte_asistencia_${fmt(d, 'yyyy-MM-dd')}`
+}
+
 export function AdminDashboard() {
   const { branding } = useOrg()
   const seasons = useSeasons()
@@ -52,14 +57,24 @@ export function AdminDashboard() {
   const report = useAttendanceReport({ from: tooLong ? '' : range.from, to: range.to, type: kind === 'all' ? undefined : kind, sport_id: sportId || undefined })
 
   // «Descargar reporte»: impresión del navegador (Guardar como PDF) con el diseño de AttendanceReportPrint.
+  // El navegador usa el título de la página como nombre del archivo: reporte_asistencia_2026-12-03.pdf
+  const savedTitle = useRef<string | null>(null)
+  const startPrint = () => {
+    const now = new Date()
+    if (savedTitle.current === null) savedTitle.current = document.title
+    document.title = reportFileName(now)
+    flushSync(() => setPrintAt(now))
+  }
   useEffect(() => {
-    const before = () => flushSync(() => setPrintAt(new Date()))
-    const after = () => setPrintAt(null)
-    window.addEventListener('beforeprint', before)
+    const after = () => {
+      if (savedTitle.current !== null) { document.title = savedTitle.current; savedTitle.current = null }
+      setPrintAt(null)
+    }
+    window.addEventListener('beforeprint', startPrint)
     window.addEventListener('afterprint', after)
-    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after) }
+    return () => { window.removeEventListener('beforeprint', startPrint); window.removeEventListener('afterprint', after); after() }
   }, [])
-  const downloadPdf = () => { flushSync(() => setPrintAt(new Date())); window.print() }
+  const downloadPdf = () => { startPrint(); window.print() }
 
   const data = report.data
   const eventsBy = useMemo(() => {

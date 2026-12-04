@@ -40,3 +40,34 @@ test('Pasos 1-2-3: sin convocatoria la asistencia se ve pero no se edita, y se a
   // Informe: se ve, pero deshabilitado hasta que finalice el partido (en borrador no aparece)
   await expect(page.getByRole('button', { name: /Descargar informe/ })).toHaveCount(0)
 })
+
+test('Asistencia: avisa a quién le falta Titular o Suplente; al guardarlo se desbloquea la ficha', async ({ page }) => {
+  mockApi(page)
+  await page.goto('/colegio-demo/login')
+  await page.getByLabel('Correo electrónico').fill('coach@demo.gt')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Secreta12345')
+  await page.getByRole('button', { name: 'Ingresar' }).click()
+  await expect(page.getByRole('heading', { name: /Hola/ })).toBeVisible()
+  const id = await page.evaluate(async () => {
+    const base = '/api/pc/orgs/colegio-demo/events'
+    const d = new Date(Date.now() - 6 * 3600e3 - 864e5).toISOString().slice(0, 10)
+    const r = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Sur', publish: true,
+        callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
+    const ev = (await r.json()).data.id as number
+    // Ana titular; Luis llegó tarde sin Titular/Suplente
+    await fetch(`${base}/${ev}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'late' }] }) })
+    return ev
+  })
+  await page.goto(`/colegio-demo/eventos/${id}?tab=asistencia`)
+  await expect(page.getByRole('tab', { name: 'Paso 3: Ficha del partido (bloqueado)' })).toBeVisible()
+  await expect(page.getByText(/falta: elegir Titular o Suplente de Luis Pérez/)).toBeVisible()
+
+  await page.getByRole('group', { name: 'Titular o suplente: Luis Pérez' }).getByRole('button', { name: 'Suplente' }).click()
+  await expect(page.getByText(/elegir Titular o Suplente de/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Enviar rectificación' }).click()
+  await page.getByRole('dialog').getByRole('button').last().click()
+  await expect(page.getByRole('tab', { name: 'Paso 2: Asistencia (listo)' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Paso 3: Ficha del partido' })).toBeVisible()
+})

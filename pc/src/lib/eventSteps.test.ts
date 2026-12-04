@@ -26,6 +26,14 @@ describe('pasos del evento', () => {
     // En entrenos no hay titulares
     expect(attendanceDone({ ...sinRol, type: 'training' as const })).toBe(true)
   })
+  it('No asiste, Lesión y No justificado no necesitan Titular o Suplente', () => {
+    const e = { ...ev([called(1), called(2), called(3), called(4)], [
+      { player_id: 1, status: 'present', is_starter: true } as never,
+      { player_id: 2, status: 'excused' } as never, { player_id: 3, status: 'injured' } as never, { player_id: 4, status: 'absent' } as never,
+    ]), type: 'match' as const }
+    expect(attendanceDone(e)).toBe(true)
+    expect(missingStep(e, 'ficha')).toBeNull()
+  })
   it('todo listo', () => {
     expect(missingStep(ev([called(1)], [att(1)]), 'ficha')).toBeNull()
   })

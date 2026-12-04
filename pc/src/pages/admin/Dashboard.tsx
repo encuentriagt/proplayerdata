@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { addDays, startOfMonth } from 'date-fns'
 import { ChevronDown, Download } from 'lucide-react'
@@ -7,12 +8,14 @@ import { useOrg } from '../../lib/org'
 import { useAttendanceReport, useOrgSports, useSeasons } from '../../lib/queries'
 import type { AttendanceReportCoach, AttendanceReportEvent, EventType } from '../../lib/types'
 import { Empty, ErrorAlert, Spinner } from '../../components/ui'
+import { AttendanceReportPrint } from './AttendanceReportPrint'
 
 type Period = 'season' | 'month' | 'last30' | 'custom'
 type Kind = EventType | 'all'
 
 // «Todas» = partidos y entrenos (las actividades de tipo «otra» no cuentan en el reporte).
 const KIND_LABEL: Record<Kind, string> = { match: 'Partidos', training: 'Entrenos', other: 'Otras', all: 'Partidos y entrenos' }
+const UNIT: Record<Kind, string> = { match: 'partidos', training: 'entrenos', other: 'actividades', all: 'actividades' }
 const day = (d: string) => fmt(`${d}T12:00:00-06:00`, "d 'de' MMM yyyy")
 
 /**
@@ -31,7 +34,8 @@ export function AdminDashboard() {
   const [kind, setKind] = useState<Kind>('match')
   const [sportId, setSportId] = useState<number | ''>('')
   const [open, setOpen] = useState<Set<number>>(new Set())
-  const [printing, setPrinting] = useState(false)
+  // El PDF solo se monta mientras se imprime (botón o Ctrl+P): así no duplica textos en pantalla.
+  const [printAt, setPrintAt] = useState<Date | null>(null)
 
   const range = useMemo(() => {
     if (period === 'month') return { from: ymd(startOfMonth(nowGt())), to: today }
@@ -47,12 +51,15 @@ export function AdminDashboard() {
   const tooLong = days > 400
   const report = useAttendanceReport({ from: tooLong ? '' : range.from, to: range.to, type: kind === 'all' ? undefined : kind, sport_id: sportId || undefined })
 
-  // «Descargar PDF»: se abren todos los pendientes y se usa la impresión del navegador (Guardar como PDF).
+  // «Descargar PDF»: impresión del navegador (Guardar como PDF) con el diseño de AttendanceReportPrint.
   useEffect(() => {
-    if (!printing) return
-    const t = setTimeout(() => { window.print(); setPrinting(false) }, 50)
-    return () => clearTimeout(t)
-  }, [printing])
+    const before = () => flushSync(() => setPrintAt(new Date()))
+    const after = () => setPrintAt(null)
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after) }
+  }, [])
+  const downloadPdf = () => { flushSync(() => setPrintAt(new Date())); window.print() }
 
   const data = report.data
   const eventsBy = useMemo(() => {
@@ -70,14 +77,16 @@ export function AdminDashboard() {
 
   return (
     <div className="space-y-5">
-      {/* Encabezado solo para el PDF */}
-      <div className="hidden print:block">
-        <p className="text-sm text-muted">{branding.name}</p>
-        <h1 className="title text-3xl">Reporte de asistencia registrada</h1>
-        <p className="text-sm">{KIND_LABEL[kind]}{sportName ? ` · ${sportName}` : ''} · {periodText} · generado el {fmt(new Date(), "d 'de' MMM yyyy, HH:mm")}</p>
-      </div>
+      {/* PDF: diseño propio, solo al imprimir */}
+      {printAt && data && !tooLong && (
+        <div className="hidden print:block">
+          <AttendanceReportPrint branding={branding} data={data} eventsBy={eventsBy} generatedAt={printAt}
+            filters={{ kindLabel: KIND_LABEL[kind], unit: UNIT[kind], sport: sportName ?? 'Todos', from: range.from, to: range.to, periodText }} />
+        </div>
+      )}
 
-      <div className="print:hidden">
+      <div className="space-y-5 print:hidden">
+      <div>
         <h2 className="title text-2xl">Asistencia registrada por coach</h2>
         <p className="text-sm text-muted">Actividades ya jugadas y publicadas: en cuántas el coach marcó y publicó la asistencia de los convocados y en cuáles falta.</p>
       </div>
@@ -116,7 +125,7 @@ export function AdminDashboard() {
             </select>
           </label>
         )}
-        <button className="btn-primary ml-auto" disabled={!data} onClick={() => { setOpen(new Set(data?.coaches.map((c) => c.user_id))); setPrinting(true) }}>
+        <button className="btn-primary ml-auto" disabled={!data} onClick={downloadPdf}>
           <Download className="size-5" aria-hidden /> Descargar PDF
         </button>
       </div>
@@ -140,13 +149,14 @@ export function AdminDashboard() {
               <h3 id="coaches-h" className="title text-xl">Por coach</h3>
               <ul className="space-y-2">
                 {[...data.coaches].sort((a, b) => a.percent - b.percent).map((c) => (
-                  <CoachRow key={c.user_id} c={c} events={eventsBy.get(c.user_id) ?? []} open={open.has(c.user_id) || printing} onToggle={() => toggle(c.user_id)} />
+                  <CoachRow key={c.user_id} c={c} events={eventsBy.get(c.user_id) ?? []} open={open.has(c.user_id)} onToggle={() => toggle(c.user_id)} />
                 ))}
               </ul>
             </section>
           )}
         </>
       )}
+      </div>
     </div>
   )
 }
@@ -183,8 +193,8 @@ function CoachRow({ c, events, open, onToggle }: { c: AttendanceReportCoach; eve
       </button>
       {open && events.length > 0 && (
         <div className="border-t border-line bg-paper/60">
-          <EventGroup title="Ingresadas" tone="ok" list={ingresadas} label={`Ingresadas de ${c.name}`} empty="Ninguna todavía." />
           <EventGroup title="No ingresadas" tone="err" list={noIngresadas} label={`Pendientes de ${c.name}`} empty="Ninguna: todas están al día." />
+          <EventGroup title="Ingresadas" tone="ok" list={ingresadas} label={`Ingresadas de ${c.name}`} empty="Ninguna todavía." />
         </div>
       )}
     </li>

@@ -83,7 +83,7 @@ export function EventReportPrint({ branding, event, report, generatedAt }: { bra
         <thead>
           <tr>
             <th className="c-n">#</th><th>Jugador</th><th className="c-a">Asistencia</th>
-            {m ? <><th className="c-r">Rol</th><th className="c-m">Min</th></> : <th className="c-note">Nota</th>}
+            {m ? <><th className="c-r">Rol</th><th className="c-m">Min jugados</th></> : <th className="c-note">Nota</th>}
             {cols.map((c) => <th key={c.code} className="c-s">{c.code === CONCEDED ? <>{c.label}<small> (portero)</small></> : c.label}</th>)}
           </tr>
         </thead>
@@ -154,7 +154,7 @@ table.mr-tbl{width:100%;border-collapse:separate;border-spacing:0;border:.75pt s
 .mr-tbl tr{break-inside:avoid}
 .mr-tbl .c-n{width:22pt;text-align:center;font:italic 800 10pt/1 var(--cond)}
 .mr-tbl th.c-n{font:600 7pt Saira,sans-serif}
-.mr-tbl .c-a{width:78pt}.mr-tbl .c-r{width:44pt}.mr-tbl td.c-r{color:var(--gray)}.mr-tbl .c-m{width:30pt;text-align:center;font-weight:600}
+.mr-tbl .c-a{width:78pt}.mr-tbl .c-r{width:44pt}.mr-tbl td.c-r{color:var(--gray)}.mr-tbl .c-m{width:44pt;text-align:center;font-weight:600}
 .mr-tbl .c-s{width:44pt;text-align:center}
 .mr-tbl td.c-s{font:italic 800 11pt/1 var(--cond)}.mr-tbl td.c-s.mute{color:#C9C4C0}.mr-tbl td.c-s.on{color:var(--ink)}
 .mr-g td{background:var(--paper);font:italic 800 10pt/1 var(--cond);text-transform:uppercase;padding-top:6pt;padding-bottom:4pt;break-after:avoid}

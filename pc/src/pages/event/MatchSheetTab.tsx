@@ -45,6 +45,12 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
     save.reset()
     setConfirmPublish(true)
   }
+  // «Fin del partido» detiene el reloj (pausa del último tiempo) y abre la publicación.
+  const finish = () => {
+    if (clockOn && !clock.pausedAt) clock.pause()
+    setEnded(true)
+    openFinish()
+  }
   const [subNotice, setSubNotice] = useState<string | null>(null)
   const [subFail, setSubFail] = useState<{ i: number; msg: string } | null>(null)
   const [open, setOpen] = useState<number | null>(null)
@@ -79,6 +85,13 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   }
 
   const published = !!event.result_published_at
+  // «Guardar borrador» y «Publicar resultado» solo con el partido terminado: con reloj, detenido en el último tiempo
+  // («Fin del partido»); sin reloj, después de la hora de inicio + la duración reglamentaria.
+  const clockUsed = clock.starts.length > 0
+  const clockStopped = clockUsed && clock.pausedAt !== null && clock.starts.length >= (sport.periods ?? 1)
+  const scheduledEnd = event.starts_at ? Date.parse(event.starts_at) + (matchLength(sport) ?? 0) * 60_000 : 0
+  const [ended, setEnded] = useState(false)
+  const matchOver = published || ended || (clockUsed ? clockStopped : Date.now() >= scheduledEnd)
   const save = usePcMutation<boolean, PcEvent & { warnings: string[] }>({
     method: 'PUT', path: `events/${event.id}/match-sheet`, idempotent: true,
     body: (publish) => toPayload(state, publish),
@@ -203,7 +216,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         <div className="space-y-1">
           <MatchClockCard starts={clock.starts} periods={sport.periods ?? 1} periodMinutes={sport.period_minutes} pausedAt={clock.pausedAt}
             onStart={clock.next} onPause={clock.pause} onResume={clock.next} busy={clock.busy} error={clock.error}
-            onFinish={openFinish} finishDisabled={save.isPending || state.subs.some((x) => x.saved === false)} />
+            onFinish={finish} finishDisabled={save.isPending || state.subs.some((x) => x.saved === false)} />
           {clock.starts.length > 0 && (
             <div className="flex justify-end">
               <button className="btn-ghost min-h-9 text-sm" disabled={clock.busy} onClick={clock.restart}><RotateCcw className="size-4" aria-hidden /> Reiniciar reloj</button>
@@ -488,7 +501,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             <h2 id="finish-h" className="title text-xl">Fin del partido</h2>
             <p className="text-sm text-muted">Publica el resultado y los minutos. Se avisa a los padres.</p>
           </div>
-          <button className="btn-primary" disabled={save.isPending || state.subs.some((x) => x.saved === false)} onClick={openFinish}>
+          <button className="btn-primary" disabled={save.isPending || state.subs.some((x) => x.saved === false)} onClick={finish}>
             <Flag className="size-5" aria-hidden /> Finalizar partido
           </button>
           {state.subs.some((x) => x.saved === false) && <p className="w-full text-sm text-warn-ink">Guarde o quite los cambios pendientes antes de finalizar.</p>}
@@ -500,14 +513,19 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
         <div className="mx-auto flex max-w-6xl gap-2 lg:justify-end">
           {!published && (
-            <button className="btn-secondary flex-1 sm:flex-none" disabled={save.isPending} onClick={() => save.mutate(false)}>
+            <button className="btn-secondary flex-1 sm:flex-none" disabled={save.isPending || !matchOver} onClick={() => save.mutate(false)}>
               {save.isPending && !confirmPublish ? 'Guardando…' : 'Guardar borrador'}
             </button>
           )}
-          <button className="btn-primary flex-1 sm:flex-none" disabled={save.isPending} onClick={() => (published ? setConfirmPublish(true) : openFinish())}>
+          <button className="btn-primary flex-1 sm:flex-none" disabled={save.isPending || !matchOver} onClick={() => (published ? setConfirmPublish(true) : openFinish())}>
             {published ? 'Guardar corrección' : 'Publicar resultado'}
           </button>
         </div>
+        {!matchOver && (
+          <p className="mx-auto mt-1.5 max-w-6xl text-center text-xs text-muted lg:text-right">
+            {clockUsed ? 'Se habilitan al terminar el partido: toque «Fin del partido» para detener el reloj.' : 'Se habilitan cuando termine el partido.'}
+          </p>
+        )}
       </div>
 
       <ConfirmDialog open={confirmPublish} title={published ? '¿Guardar la corrección?' : '¿Finalizar el partido y publicar el resultado?'}

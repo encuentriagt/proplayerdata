@@ -60,3 +60,12 @@ describe('informe del partido', () => {
     expect(r.duration).toBe(80)
   })
 })
+
+describe('nombre del archivo del informe', () => {
+  it('Reporte_equipoVSrival_fecha', async () => {
+    const { eventReportFileName } = await import('../pages/event/EventReportPrint')
+    const now = new Date('2026-12-03T18:00:00Z')
+    expect(eventReportFileName({ type: 'match', starts_at: '2026-12-02T16:00:00Z', team_name: 'Sub-15 Masculino', opponent_name: 'Colegio Austríaco' }, now)).toBe('Reporte_Sub-15MasculinoVSColegioAustriaco_2026-12-02')
+    expect(eventReportFileName({ type: 'training', starts_at: '2026-11-26T16:00:00Z', team_name: 'Fútbol Sub-12', opponent_name: null }, now)).toBe('Reporte_FutbolSub-12_Entreno_2026-11-26')
+  })
+})

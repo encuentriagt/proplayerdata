@@ -15,7 +15,11 @@ async function crearPartido(page: Page, publish = true) {
     const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: pub,
         callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
-    return (await r.json()).data.id as number
+    const id = (await r.json()).data.id as number
+    // Paso 2 (asistencia) antes de la ficha
+    await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present' }, { player_id: 18, status: 'present' }] }) })
+    return id
   }, publish)
 }
 

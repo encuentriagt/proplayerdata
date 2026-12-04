@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { CalendarX, FileDown, MapPin, Pencil, Trash2 } from 'lucide-react'
+import { CalendarX, Check, FileDown, Lock, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { capitalize, fmt } from '../lib/dates'
 import { CHIP, EVENT_STATUS, EVENT_TYPE, EVENT_TYPE_COLOR, HOME_AWAY, eventTitle, penaltiesText, scoreLabel } from '../lib/labels'
 import { isPendingSheet } from '../components/EventCard'
@@ -8,6 +8,7 @@ import { useOrg } from '../lib/org'
 import { useEvent, usePcMutation, useRoster } from '../lib/queries'
 import { buildMatchReport } from '../lib/eventReport'
 import { usePrintDocument } from '../lib/usePrintDocument'
+import { STEP_LABEL, missingStep, stepDone } from '../lib/eventSteps'
 import { EventReportPrint, eventReportFileName } from './event/EventReportPrint'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Alert, ErrorAlert, Spinner } from '../components/ui'
@@ -16,6 +17,7 @@ import { AttendanceTab } from './event/AttendanceTab'
 import { MatchSheetTab } from './event/MatchSheetTab'
 
 type Tab = 'convocatoria' | 'asistencia' | 'ficha'
+const STEP_NUMBER: Record<Tab, number> = { convocatoria: 1, asistencia: 2, ficha: 3 }
 
 export function EventDetailPage() {
   const { id } = useParams()
@@ -27,6 +29,8 @@ export function EventDetailPage() {
   const [confirm, setConfirm] = useState<null | 'cancel' | 'delete'>(null)
   const saved = (useLocation().state as { saved?: 'published' | 'draft'; called?: number } | null) ?? null
   const [confirmPublish, setConfirmPublish] = useState(false)
+  // Aviso «llene primero el paso anterior» (paso bloqueado)
+  const [lockPopup, setLockPopup] = useState<Tab | null>(null)
   // Informe (PDF) del partido o del entreno: se monta solo al imprimir.
   const roster = useRoster(ev.data?.team_id)
   const report = usePrintDocument((now) => (ev.data ? eventReportFileName(ev.data, now) : 'informe'))
@@ -62,12 +66,19 @@ export function EventDetailPage() {
     e.type === 'match' && !e.callups.some((c) => c.status === 'called') && 'al menos un convocado',
   ].filter(Boolean) as string[]
   const canPublish = publishMissing.length === 0
-  // Informe: partido con resultado publicado o entreno ya realizado (publicados y no cancelados).
-  const canReport = !e.is_draft && e.status !== 'cancelled' && !!roster.data
-    && ((e.type === 'match' && !!e.result_published_at) || (e.type === 'training' && isPast))
-  const defaultTab: Tab = e.type === 'match' && isPast ? 'ficha' : isPast ? 'asistencia' : 'convocatoria'
+  // Informe: se ve el botón en partidos y entrenos publicados; se habilita al finalizar el partido
+  // (resultado publicado) o cuando ya pasó el entreno.
+  const showReport = !e.is_draft && e.status !== 'cancelled' && (e.type === 'match' || e.type === 'training')
+  const reportReady = (e.type === 'match' && !!e.result_published_at) || (e.type === 'training' && isPast)
+  const canReport = showReport && reportReady && !!roster.data
+  // Pasos: 1 Convocatoria → 2 Asistencia → 3 Ficha. Se puede ver un paso, pero no editarlo sin el anterior.
+  const lockOf = (t: Tab) => missingStep(e, t)
+  const wanted: Tab = e.type === 'match' && isPast ? 'ficha' : isPast ? 'asistencia' : 'convocatoria'
+  const defaultTab: Tab = lockOf(wanted) ?? wanted
   const requested = params.get('tab') as Tab | null
   const tab: Tab = requested && tabs.some((t) => t.key === requested) ? requested : defaultTab
+  const locked = lockOf(tab)
+  const goTo = (t: Tab) => { setParams({ tab: t }, { replace: true }); if (lockOf(t)) setLockPopup(t) }
 
   return (
     <>
@@ -135,11 +146,12 @@ export function EventDetailPage() {
         </div>
         {e.notes && <p className="mt-2 whitespace-pre-line text-sm text-black/70">{e.notes}</p>}
 
-        {canReport && (
-          <div className="mt-3">
-            <button className="btn-secondary" onClick={report.print}>
+        {showReport && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button className="btn-secondary" disabled={!canReport} onClick={report.print}>
               <FileDown className="size-4" aria-hidden /> Descargar informe {e.type === 'match' ? 'del partido' : 'del entreno'}
             </button>
+            {!reportReady && <span className="text-sm text-muted">{e.type === 'match' ? 'Disponible al finalizar el partido.' : 'Disponible cuando termine el entreno.'}</span>}
           </div>
         )}
 
@@ -167,24 +179,58 @@ export function EventDetailPage() {
         <>
           {/* Pestañas subrayadas (diseño) */}
           <div role="tablist" aria-label="Secciones del evento" className="sticky top-[60px] z-10 -mx-4 mb-5 flex gap-6 overflow-x-auto border-b border-line bg-paper px-4 lg:top-0">
-            {tabs.map((t) => (
-              <button key={t.key} role="tab" aria-selected={tab === t.key} aria-controls={`panel-${t.key}`}
-                onClick={() => setParams({ tab: t.key }, { replace: true })}
-                className={`-mb-px min-h-12 shrink-0 border-b-[3px] px-0.5 ${tab === t.key ? 'border-org-accent font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
-                {t.label}
-              </button>
-            ))}
+            {tabs.map((t) => {
+              const n = STEP_NUMBER[t.key]
+              const done = stepDone(e, t.key)
+              const lock = lockOf(t.key)
+              return (
+                <button key={t.key} role="tab" aria-selected={tab === t.key} aria-controls={`panel-${t.key}`}
+                  aria-label={`Paso ${n}: ${t.label}${done ? ' (listo)' : ''}${lock ? ' (bloqueado)' : ''}`}
+                  onClick={() => goTo(t.key)}
+                  className={`-mb-px inline-flex min-h-12 shrink-0 items-center gap-2 border-b-[3px] px-0.5 ${tab === t.key ? 'border-org-accent font-semibold text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
+                  <span aria-hidden className={`grid size-6 place-items-center rounded-full text-xs font-bold ${done ? 'bg-ok text-white' : tab === t.key ? 'bg-org text-on-org' : 'bg-black/10 text-ink'}`}>
+                    {done ? <Check className="size-3.5" strokeWidth={3} /> : n}
+                  </span>
+                  {t.label}
+                  {lock && <Lock className="size-3.5 text-muted" aria-hidden />}
+                </button>
+              )
+            })}
           </div>
           <div role="tabpanel" id={`panel-${tab}`}>
-            {tab === 'convocatoria' && <CallupsTab event={e} />}
-            {tab === 'asistencia' && <AttendanceTab event={e} />}
-            {tab === 'ficha' && (e.is_draft
-              ? <Alert tone="info">Publique el partido para poder llenar la ficha.</Alert>
-              : <MatchSheetTab event={e} />)}
+            {locked && (
+              <div className="mb-4">
+                <Alert tone="warning">
+                  <span className="flex flex-wrap items-center justify-between gap-2">
+                    <span>Solo lectura: primero llene el paso {STEP_NUMBER[locked]} ({STEP_LABEL[locked]}).</span>
+                    <button className="btn-secondary min-h-10 text-sm" onClick={() => goTo(locked)}>Ir a {STEP_LABEL[locked]}</button>
+                  </span>
+                </Alert>
+              </div>
+            )}
+            {/* Paso bloqueado: se ve, pero no se puede editar; tocarlo abre el aviso */}
+            <div className="relative">
+              <div inert={!!locked} className={locked ? 'opacity-60' : undefined} data-testid="paso-contenido">
+                {tab === 'convocatoria' && <CallupsTab event={e} />}
+                {tab === 'asistencia' && <AttendanceTab event={e} />}
+                {tab === 'ficha' && (e.is_draft
+                  ? <Alert tone="info">Publique el partido para poder llenar la ficha.</Alert>
+                  : <MatchSheetTab event={e} />)}
+              </div>
+              {locked && <button type="button" className="absolute inset-0 z-10 cursor-not-allowed" aria-label={`Paso bloqueado: primero llene ${STEP_LABEL[locked]}`} onClick={() => setLockPopup(tab)} />}
+            </div>
           </div>
         </>
       )}
 
+      <ConfirmDialog open={!!lockPopup && !!lockOf(lockPopup)} title={lockPopup && lockOf(lockPopup) ? `Primero llene el paso ${STEP_NUMBER[lockOf(lockPopup)!]}: ${STEP_LABEL[lockOf(lockPopup)!]}` : ''}
+        confirmLabel={lockPopup && lockOf(lockPopup) ? `Ir a ${STEP_LABEL[lockOf(lockPopup)!]}` : 'Ir'} cancelLabel="Solo ver"
+        onConfirm={() => { const need = lockPopup && lockOf(lockPopup); setLockPopup(null); if (need) setParams({ tab: need }, { replace: true }) }}
+        onCancel={() => setLockPopup(null)}>
+        {lockPopup && lockOf(lockPopup) === 'convocatoria'
+          ? 'Para llenar este paso, primero guarde la convocatoria (al menos un convocado). Puede ver este paso, pero no editarlo.'
+          : 'Para llenar la ficha del partido, primero guarde la asistencia de todos los convocados. Puede ver la ficha, pero no editarla.'}
+      </ConfirmDialog>
       <ConfirmDialog open={confirmPublish} title="¿Publicar este partido?" confirmLabel="Publicar" busy={publish.isPending}
         onConfirm={() => publish.mutate()} onCancel={() => setConfirmPublish(false)}>
         Aparecerá en la App y se avisará a los padres de los {e.callups.filter((c) => c.status === 'called').length} convocados{e.type === 'match' && e.callups.some((c) => c.status === 'not_called') ? ` y de los ${e.callups.filter((c) => c.status === 'not_called').length} no convocados` : ''}.

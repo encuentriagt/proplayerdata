@@ -55,6 +55,16 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   const callups = api.calls.find((c) => c.path.endsWith('/callups'))!
   expect(callups.body.players).toEqual([{ player_id: 15, status: 'called' }, { player_id: 18, status: 'not_called' }])
 
+  // Paso 3 bloqueado hasta guardar la asistencia (paso 2)
+  await page.getByRole('tab', { name: 'Ficha' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Primero llene el paso 2: Asistencia')
+  await page.getByRole('dialog').getByRole('button', { name: 'Ir a Asistencia' }).click()
+  await expect(page.getByRole('tab', { name: /Paso 2: Asistencia/ })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: /Todos asisten/ }).click()
+  await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
+  await page.getByRole('dialog').getByRole('button').last().click()
+  await expect(page.getByRole('tab', { name: /Paso 2: Asistencia \(listo\)/ })).toBeVisible()
+
   // Ficha del partido
   await page.getByRole('tab', { name: 'Ficha' }).click()
   // «Asistencia de gol» sí; Minutos no (salen del cronómetro). Nuestro marcador no tiene + ni −: se suma con los goles
@@ -263,7 +273,11 @@ test('Ficha: cada gol del rival se le suma como gol en contra al portero (solo a
     const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: true,
         callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
-    return (await r.json()).data.id
+    const id = (await r.json()).data.id
+    // Paso 2 (asistencia) antes de la ficha
+    await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present' }, { player_id: 18, status: 'present' }] }) })
+    return id
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
 
@@ -301,7 +315,11 @@ test('Ficha: si empatan, «Se fueron a penales» abre la sección de penales apa
     const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: true,
         callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
-    return (await r.json()).data.id
+    const id = (await r.json()).data.id
+    // Paso 2 (asistencia) antes de la ficha
+    await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present' }, { player_id: 18, status: 'present' }] }) })
+    return id
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
 

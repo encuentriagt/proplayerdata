@@ -39,7 +39,9 @@ for (const [rol, email] of [['coach', 'coach@demo.gt'], ['org_admin', 'admin@dem
     const sin = await crear(page, 'match', false)
     await page.goto(`/colegio-demo/eventos/${sin}`)
     await expect(page.getByRole('heading', { name: /Liceo Uno/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Descargar informe/ })).toHaveCount(0)
+    // Antes de finalizar el partido el botón se ve, pero deshabilitado
+    await expect(page.getByRole('button', { name: 'Descargar informe del partido' })).toBeDisabled()
+    await expect(page.getByText('Disponible al finalizar el partido.')).toBeVisible()
 
     const id = await crear(page, 'match', true)
     await page.goto(`/colegio-demo/eventos/${id}`)

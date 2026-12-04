@@ -134,11 +134,11 @@ test('Cronómetro: Iniciar, Pausa, Reanudar y Fin del partido; el minuto de los 
   const pausa = api.calls.filter((c) => c.path.endsWith('/kickoff')).at(-1)!
   expect(pausa.body).toEqual({ period: 1, pause: true })
   await page.clock.fastForward('10:00')
-  await expect(crono).toHaveText('24:00')
+  await expect(crono).toHaveText(/^24:0[0-9]$/) // en pausa no avanza (unos segundos de margen: el servidor simulado usa la hora real)
   // La pausa está en la API: al volver a entrar (u otro dispositivo) sigue en pausa
   await page.reload()
   await expect(reloj.getByText('En pausa')).toBeVisible()
-  await expect(crono).toHaveText('24:00')
+  await expect(crono).toHaveText(/^24:0[0-9]$/)
 
   // Reanudar: sigue desde el 2.º tiempo (40:00 en un partido de 2×40)
   await page.clock.setSystemTime(Date.now()) // vuelve a la hora real (la del simulador)

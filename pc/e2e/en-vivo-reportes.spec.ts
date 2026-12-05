@@ -30,8 +30,17 @@ test('Marcador en vivo: «Notificar» avisa el gol con el goleador y muestra la 
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
 
   const notificar = page.getByRole('button', { name: 'Notificar' })
+  // Antes de iniciar el partido no se notifica, aunque haya un gol marcado
+  await expect(notificar).toBeDisabled()
+  await expect(page.getByText('«Notificar» se habilita al iniciar el partido.')).toBeVisible()
+  await page.getByRole('button', { name: 'Agregar Gol a Ana López' }).first().click()
+  await expect(notificar).toBeDisabled()
+  await page.getByRole('button', { name: 'Quitar Gol a Ana López' }).first().click()
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Iniciar partido' }).click()
   await expect(notificar).toBeDisabled()
   await expect(page.getByText('Use «Notificar» cuando haya un gol')).toBeVisible()
+  // El marcador del rival no se escribe: solo − y +
+  await expect(page.getByRole('spinbutton')).toHaveCount(0)
 
   // Gol de Ana → se anuncia con su nombre
   await page.getByRole('button', { name: 'Agregar Gol a Ana López' }).first().click()
@@ -51,8 +60,8 @@ test('Marcador en vivo: «Notificar» avisa el gol con el goleador y muestra la 
   live = api.calls.filter((c) => c.path.endsWith('/live-score')).at(-1)!
   expect(live.body).toEqual({ score_us: 1, score_them: 1, side: 'them' })
 
-  // Con el resultado final publicado ya no hay «Notificar»
-  await page.getByRole('button', { name: 'Publicar resultado' }).click()
+  // Con el resultado final publicado ya no hay «Notificar» («Fin del partido» detiene el reloj y abre la publicación)
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Fin del partido' }).click()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
   await expect(notificar).toHaveCount(0)

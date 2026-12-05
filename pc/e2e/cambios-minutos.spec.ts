@@ -40,10 +40,9 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await entra.selectOption({ label: '#1 Luis Pérez' })
   await cambios.getByLabel('Minuto').fill('10')
 
-  // Hasta guardarlo, el cambio no cuenta: Ana sigue en la cancha y Luis no aparece
+  // «Minutos jugados» no sale hasta que haya un cambio guardado (o termine el partido)
   const minutos = page.getByRole('region', { name: 'Minutos jugados' })
-  await expect(minutos.getByLabel('Ana López: 80 minutos al final')).toBeVisible()
-  await expect(minutos.getByText('Luis Pérez')).toHaveCount(0)
+  await expect(minutos).toHaveCount(0)
   await expect(cambios.getByText('Los cambios sin guardar no cuentan')).toBeVisible()
   await cambios.getByRole('button', { name: 'Guardar cambio' }).click()
   await expect(cambios.getByRole('listitem', { name: "Cambio 1: sale #9 Ana López, entra #1 Luis Pérez, minuto 10" })).toBeVisible()
@@ -65,15 +64,17 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(cambios.getByRole('listitem', { name: "Cambio 1: sale #9 Ana López, entra #1 Luis Pérez, minuto 10" })).toBeVisible()
   await expect(cambios.getByRole('combobox', { name: 'Sale', exact: true })).toHaveCount(0)
 
+  // Durante el partido solo sale quien salió (con sus minutos)
   await expect(minutos.getByLabel('Ana López: 10 minutos')).toBeVisible()
-  await expect(minutos.getByLabel('Luis Pérez: 70 minutos')).toBeVisible()
   await expect(minutos.getByText("Titular, salió al 10'")).toBeVisible()
-  await expect(minutos.getByText("Entró al 10' · en la cancha")).toBeVisible()
+  await expect(minutos.getByText('Luis Pérez')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Publicar resultado' }).click()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
+  // Al terminar, todos con sus minutos
   await expect(minutos.getByText("Entró al 10', hasta el final")).toBeVisible()
+  await expect(minutos.getByLabel('Luis Pérez: 70 minutos')).toBeVisible()
   const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!
   expect(sheet.body.lineup).toEqual(expect.arrayContaining([
     expect.objectContaining({ player_id: 15, is_starter: true, minutes_played: 10 }),

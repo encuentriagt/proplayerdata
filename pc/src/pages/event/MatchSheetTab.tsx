@@ -91,6 +91,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const clockStopped = clockUsed && clock.pausedAt !== null && clock.starts.length >= (sport.periods ?? 1)
   const scheduledEnd = event.starts_at ? Date.parse(event.starts_at) + (matchLength(sport) ?? 0) * 60_000 : 0
   const [ended, setEnded] = useState(false)
+  // «Notificar» solo con el partido iniciado: reloj en marcha (o, en deportes sin reloj, ya pasó la hora de inicio).
+  // Partido concluido para «Minutos jugados»: resultado publicado, «Fin del partido» o reloj detenido en el último tiempo.
+  const concluded = published || ended || clockStopped
+  const wentOut = new Set(savedSubs(state).map((x) => x.out_id).filter((id): id is number => id !== null))
+  const matchStarted = clockUsed || (!sport.period_minutes && !!event.starts_at && Date.now() >= Date.parse(event.starts_at))
   const matchOver = published || ended || (clockUsed ? clockStopped : Date.now() >= scheduledEnd)
   const save = usePcMutation<boolean, PcEvent & { warnings: string[] }>({
     method: 'PUT', path: `events/${event.id}/match-sheet`, idempotent: true,
@@ -235,8 +240,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
           <ScoreAuto label="Nosotros" value={state.score_us} />
           <span className="num mt-10 text-3xl text-muted" aria-hidden>–</span>
           <ScoreInput label={event.opponent_name || 'Rival'} value={state.score_them}
-            onStep={(d) => update((s) => rivalScore(s, d, allStatTypes, sport.positions))}
-            onChange={(v) => update((s) => ({ ...s, score_them: v }))} />
+            onStep={(d) => update((s) => rivalScore(s, d, allStatTypes, sport.positions))} />
         </div>
         <p className="mt-3 text-center text-xs text-muted">
           El marcador de su equipo se suma solo con los goles que marque a sus jugadores.
@@ -246,7 +250,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
           <p className="mt-1 text-center text-sm text-warn-ink">Marque quién jugó de Portero para sumarle los goles en contra.</p>
         )}
         {canNotifyLive(event) && (
-          <LiveNotify event={event} us={state.score_us} them={state.score_them}
+          <LiveNotify event={event} us={state.score_us} them={state.score_them} started={matchStarted}
             scorer={lastScorer && state.lineup[lastScorer]?.played ? rosterById.get(lastScorer) ?? null : null} />
         )}
       </section>
@@ -385,8 +389,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                 <ScoreAuto label="Nosotros" value={shootoutUs(state)} name="Penales de Nosotros" />
                 <span className="num mt-10 text-3xl text-muted" aria-hidden>–</span>
                 <ScoreInput label={event.opponent_name || 'Rival'} prefix="Penales" value={state.shootout.them}
-                  onStep={(d) => update((s) => ({ ...s, shootout: { ...s.shootout, them: Math.max(0, Math.min(99, s.shootout.them + d)) } }))}
-                  onChange={(v) => update((s) => ({ ...s, shootout: { ...s.shootout, them: Math.min(99, v) } }))} />
+                  onStep={(d) => update((s) => ({ ...s, shootout: { ...s.shootout, them: Math.max(0, Math.min(99, s.shootout.them + d)) } }))} />
               </div>
               <p className="mt-2 mb-3 text-center text-xs text-muted">Los penales de su equipo se suman solos con los que marque como anotados.</p>
               {playing.length === 0 ? <p className="text-sm text-muted">Marque arriba quién jugó para anotar sus penales.</p> : (
@@ -495,7 +498,13 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       </section>
 
       {/* Minutos jugados: resumen para el coach (se guardan con la ficha y la App se los muestra a los padres) */}
-      <MinutesSummary players={players.filter((p) => times.has(p.id) || state.lineup[p.id]?.minutes_manual)} lineup={state.lineup} times={times} duration={state.duration} finished={published} hasSubs={savedSubs(state).length > 0} />
+      {/* Minutos jugados: no sale hasta que haya cambios o termine el partido. Durante el partido, solo los que salieron;
+          al terminar, todos. */}
+      {(concluded || savedSubs(state).length > 0) && (
+        <MinutesSummary
+          players={players.filter((p) => (times.has(p.id) || state.lineup[p.id]?.minutes_manual) && (concluded || wentOut.has(p.id)))}
+          lineup={state.lineup} times={times} duration={state.duration} finished={published} hasSubs={savedSubs(state).length > 0} />
+      )}
 
       {/* Al final de la ficha: «Finalizar partido» (publica el resultado; quien sigue en la cancha suma hasta el final) */}
       {!published && (
@@ -684,7 +693,7 @@ function canNotifyLive(e: EventDetail): boolean {
 }
 
 /** Botón «Notificar» junto al marcador: avisa a los padres de los convocados con el marcador actual. */
-function LiveNotify({ event, us, them, scorer }: { event: EventDetail; us: number; them: number; scorer: RosterEntry | null }) {
+function LiveNotify({ event, us, them, scorer, started }: { event: EventDetail; us: number; them: number; scorer: RosterEntry | null; started: boolean }) {
   const [sent, setSent] = useState<{ live: LiveScore; changed: boolean } | null>(null)
   const live = sent?.live ?? event.live ?? null
   const dUs = us - (live?.score_us ?? 0)
@@ -707,11 +716,11 @@ function LiveNotify({ event, us, them, scorer }: { event: EventDetail; us: numbe
 
   return (
     <div className="mt-4 flex flex-col items-center gap-2 border-t border-line pt-4">
-      <button type="button" className="btn-primary" disabled={same || notify.isPending} onClick={() => notify.mutate()}>
+      <button type="button" className="btn-primary" disabled={!started || same || notify.isPending} onClick={() => notify.mutate()}>
         <BellRing className="size-5" aria-hidden /> {notify.isPending ? 'Notificando…' : 'Notificar'}
       </button>
       <p className="text-center text-sm text-muted" aria-live="polite">
-        {same
+        {!started ? '«Notificar» se habilita al iniciar el partido.' : same
           ? (live ? <>Notificado a las <strong className="text-ink">{fmt(live.updated_at, 'HH:mm')}</strong> · {live.score_us} – {live.score_them}</> : 'Use «Notificar» cuando haya un gol para avisar a los padres de los convocados.')
           : <>Se avisará a los padres de los convocados: <strong className="text-ink">{headline}</strong> {team} {us} – {them} {rival}</>}
       </p>
@@ -731,17 +740,17 @@ function ScoreAuto({ label, value, name }: { label: string; value: number; name?
   )
 }
 
-function ScoreInput({ label, value, onChange, onStep, primary = false, prefix }: { label: string; value: number; onChange: (v: number) => void; onStep: (d: 1 | -1) => void; primary?: boolean; prefix?: string }) {
+/** Marcador del rival: solo con − y + (no se escribe: cada gol del rival suma el gol en contra del portero). */
+function ScoreInput({ label, value, onStep, primary = false, prefix }: { label: string; value: number; onStep: (d: 1 | -1) => void; primary?: boolean; prefix?: string }) {
   const id = `score-${prefix ?? ''}${label}`
   const aria = prefix ? `${prefix} de ${label}` : label
   return (
     <div className="flex flex-col items-center">
-      <label htmlFor={id} className="caps mb-2 max-w-36 truncate">{label}</label>
+      <span id={id} className="caps mb-2 max-w-36 truncate">{label}</span>
       <div className="flex items-center gap-2 sm:gap-3">
         <RoundButton kind="minus" label={`Restar a ${aria}`} disabled={value <= 0} onClick={() => onStep(-1)} size="lg" />
-        <input id={id} type="number" inputMode="numeric" min={0} max={999} value={value}
-          onChange={(e) => onChange(Math.min(999, Math.max(0, Number(e.target.value) || 0)))}
-          className="num h-16 w-14 bg-transparent text-center text-6xl focus:outline-none sm:w-20" />
+        <output aria-labelledby={id} aria-label={`${aria}: ${value}`} aria-live="polite"
+          className="num grid h-16 w-14 place-items-center text-center text-6xl sm:w-20">{value}</output>
         <RoundButton kind="plus" label={`Sumar a ${aria}`} filled={primary} onClick={() => onStep(1)} size="lg" />
       </div>
     </div>

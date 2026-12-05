@@ -74,8 +74,8 @@ test('Asistencia: Titular o Suplente a quien llegó; al guardar se avisa junto c
   await page.getByRole('tab', { name: 'Ficha del partido' }).click()
   await expect(page.getByRole('heading', { name: 'Jugadores' })).toBeVisible()
   await expect(page.getByRole('group', { name: /Titular o suplente/ })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Minutos jugados' }).getByText('Luis Pérez')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Minutos jugados' }).getByText('Titular · en la cancha')).toBeVisible()
+  // Sin cambios ni partido terminado, «Minutos jugados» no aparece
+  await expect(page.getByRole('region', { name: 'Minutos jugados' })).toHaveCount(0)
 })
 
 test('Asistencia: en borrador no se avisa la alineación y en entrenos no hay titulares', async ({ page }) => {

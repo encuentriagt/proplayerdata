@@ -130,6 +130,10 @@ class EventController extends Controller
             'player_id' => $l->player_id, 'player_name' => $l->player?->fullName(), 'is_starter' => $l->is_starter,
             'sport_position_id' => $l->sport_position_id, 'position_name' => $l->position?->name, 'jersey_number' => $l->jersey_number, 'minutes_played' => $l->minutes_played,
         ])->values();
+        if ($event->type === 'match') {
+            $data['player_ratings'] = DB::table('match_player_ratings')->where('event_id', $event->id)->orderBy('player_id')
+                ->get(['player_id', ...self::RATING_KEYS])->map(fn ($r) => (array) $r)->values();
+        }
         $data['clock'] = ['periods' => collect($event->clock['periods'] ?? [])->map(fn ($p) => $p + ['paused_at' => null])->values()->all()];
         $data['actions'] = $event->actions->map(fn ($a) => [
             'id' => $a->id, 'type' => $a->type, 'stat_code' => $a->statType?->code, 'player_id' => $a->player_id,
@@ -688,6 +692,85 @@ class EventController extends Controller
         }
 
         return [array_keys($on), $on];
+    }
+
+    private const RATING_KEYS = ['tactics', 'attitude', 'speed', 'technique', 'physical'];
+
+    /**
+     * Evaluación del jugador en este partido (1–10). Reemplaza la del partido: quien no viene queda sin evaluación.
+     * Solo con el partido terminado («Fin del partido» o resultado publicado) y a jugadores que jugaron.
+     */
+    public function playerRatings(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
+    {
+        $access->authorize($access->canWorkOnTeam($event->team));
+        $rules = ['ratings' => ['present', 'array', 'max:80'], 'ratings.*.player_id' => ['required', 'integer', 'distinct']];
+        foreach (self::RATING_KEYS as $k) {
+            $rules["ratings.*.$k"] = ['nullable', 'integer', 'min:1', 'max:10'];
+        }
+        $data = $request->validate($rules);
+        if ($event->type !== 'match' || ! $this->matchFinished($event)) {
+            return ApiError::response('not_finished', 'Se evalúa cuando el partido terminó («Fin del partido») o con el resultado publicado.', 422);
+        }
+        $played = $this->playedIds($event);
+        $bad = array_values(array_diff(array_map(fn ($r) => (int) $r['player_id'], $data['ratings']), $played));
+        if ($bad) {
+            return ApiError::response('player_not_played', 'Solo se evalúa a jugadores que jugaron el partido.', 422, ['player_ids' => $bad]);
+        }
+
+        $newlyRated = DB::transaction(function () use ($event, $data, $access) {
+            $prev = DB::table('match_player_ratings')->where('event_id', $event->id)->get()->keyBy('player_id');
+            DB::table('match_player_ratings')->where('event_id', $event->id)
+                ->whereNotIn('player_id', array_map(fn ($r) => (int) $r['player_id'], $data['ratings']) ?: [0])->delete();
+            $new = [];
+            foreach ($data['ratings'] as $r) {
+                $vals = [];
+                foreach (self::RATING_KEYS as $k) {
+                    $vals[$k] = isset($r[$k]) ? (int) $r[$k] : null;
+                }
+                $pid = (int) $r['player_id'];
+                $old = $prev->get($pid);
+                DB::table('match_player_ratings')->updateOrInsert(['event_id' => $event->id, 'player_id' => $pid],
+                    $vals + ['rated_by' => $access->user->id, 'updated_at' => now(), 'created_at' => $old->created_at ?? now(), 'notified_at' => $old->notified_at ?? null]);
+                if (! ($old->notified_at ?? null) && array_filter($vals, fn ($v) => $v !== null)) {
+                    $new[] = $pid;
+                }
+            }
+
+            return $new;
+        });
+
+        // Aviso (una vez por niño y partido) solo si el resultado ya está publicado.
+        if ($event->result_published_at !== null && $newlyRated) {
+            $this->notifier->ratingAvailable($event, $newlyRated);
+            DB::table('match_player_ratings')->where('event_id', $event->id)->whereIn('player_id', $newlyRated)->update(['notified_at' => now()]);
+        }
+        Audit::log('event.player_ratings', $event, ['count' => count($data['ratings'])], $organization->id);
+
+        return response()->json(['data' => ['count' => count($data['ratings'])]]);
+    }
+
+    /** Terminado: resultado publicado o el último tiempo reglamentario en pausa («Fin del partido»). */
+    private function matchFinished(Event $event): bool
+    {
+        if ($event->result_published_at !== null) {
+            return true;
+        }
+        $periods = collect($event->clock['periods'] ?? []);
+        $last = (int) ($event->team->sport->periods ?? 0);
+        $end = $periods->firstWhere('period', $last ?: $periods->max('period'));
+
+        return $end !== null && ! empty($end['paused_at']);
+    }
+
+    /** Jugaron: en la alineación de la ficha (con minutos distintos de 0); sin ficha, los que llegaron. */
+    private function playedIds(Event $event): array
+    {
+        $lineup = MatchLineup::where('event_id', $event->id)->get(['player_id', 'minutes_played']);
+        if ($lineup->isNotEmpty()) {
+            return $lineup->filter(fn ($l) => $l->minutes_played === null || (int) $l->minutes_played > 0)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+        }
+
+        return Attendance::where('event_id', $event->id)->whereIn('status', Attendance::ON_FIELD)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
     }
 
     /** Ficha del partido al final. publish=true marca el partido como finalizado y avisa a los padres. */

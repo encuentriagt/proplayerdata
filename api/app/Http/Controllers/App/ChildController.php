@@ -218,6 +218,7 @@ class ChildController extends Controller
             // is_starter: lo que el coach ya avisó con «Avisar alineación» (no lo provisional).
             'attendance' => $att ? ['status' => $att->status, 'note' => $att->note, 'is_starter' => in_array($att->status, Attendance::ON_FIELD, true) ? $att->lineup_notified_starter : null] : null,
             'child_played' => $lineup ? ['is_starter' => $lineup->is_starter, 'minutes_played' => $lineup->minutes_played] : null,
+            'rating' => $this->childRating($event, $player->id),
             // Minuto a minuto del hijo (solo con resultado publicado): goles, asistencias, tarjetas, cambios…
             'child_timeline' => $event->result_published_at ? \App\Models\MatchAction::with('statType')->where('event_id', $event->id)
                 ->where(fn ($q) => $q->where('player_id', $player->id)->orWhere(fn ($r) => $r->where('related_player_id', $player->id)->whereIn('type', ['sub_in', 'sub_out'])))
@@ -326,6 +327,19 @@ class ChildController extends Controller
         $level = $this->plans->levelFor($user, $player);
 
         return [$level, $this->plans->limits($level)];
+    }
+
+    /** Evaluación del partido (1–10), solo con resultado publicado y al menos un valor. */
+    private function childRating(Event $event, int $playerId): ?array
+    {
+        if ($event->type !== 'match' || $event->result_published_at === null) {
+            return null;
+        }
+        $r = \Illuminate\Support\Facades\DB::table('match_player_ratings')->where('event_id', $event->id)->where('player_id', $playerId)
+            ->first(['tactics', 'attitude', 'speed', 'technique', 'physical']);
+        $r = $r ? (array) $r : null;
+
+        return $r && array_filter($r, fn ($v) => $v !== null) ? array_map(fn ($v) => $v === null ? null : (int) $v, $r) : null;
     }
 
     private function childEvent(Player $player, int $eventId): Event

@@ -33,9 +33,9 @@ test('Marcador en vivo: «Notificar» avisa el gol con el goleador y muestra la 
   // Antes de iniciar el partido no se notifica, aunque haya un gol marcado
   await expect(notificar).toBeDisabled()
   await expect(page.getByText('«Notificar» se habilita al iniciar el partido.')).toBeVisible()
-  await page.getByRole('button', { name: 'Agregar Gol a Ana López' }).first().click()
-  await expect(notificar).toBeDisabled()
-  await page.getByRole('button', { name: 'Quitar Gol a Ana López' }).first().click()
+  // ni se cambia el marcador
+  await expect(page.getByRole('button', { name: 'Agregar Gol a Ana López' }).first()).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Sumar a Liceo Norte' })).toBeDisabled()
   await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Iniciar partido' }).click()
   await expect(notificar).toBeDisabled()
   await expect(page.getByText('Use «Notificar» cuando haya un gol')).toBeVisible()

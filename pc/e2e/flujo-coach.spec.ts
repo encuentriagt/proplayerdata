@@ -81,6 +81,11 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   await expect(page.getByRole('button', { name: 'Restar a Nosotros' })).toHaveCount(0)
   const nuestro = page.getByRole('status', { name: 'Marcador de Nosotros' })
   await expect(nuestro).toHaveText('0')
+  // Sin iniciar el partido no se cambia el marcador
+  await expect(page.getByText('Inicie el partido (botón «Iniciar partido» del reloj) para cambiar el marcador y las estadísticas.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Agregar Gol a Ana López' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Sumar a Liceo Norte' })).toBeDisabled()
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Iniciar partido' }).click()
   await page.getByRole('button', { name: 'Agregar Gol a Ana López' }).click()
   await page.getByRole('button', { name: 'Agregar Gol a Ana López' }).click()
   await expect(nuestro).toHaveText('2')
@@ -92,8 +97,8 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   // El borrador queda en el navegador mientras se edita
   expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('ppd.pc.sheet.colegio-demo.')))).toBe(true)
 
-  // Publicar (con confirmación); marcador 2–1
-  await page.getByRole('button', { name: 'Publicar resultado' }).click()
+  // Publicar (con confirmación); marcador 2–1. «Fin del partido» detiene el reloj y abre la publicación
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Fin del partido' }).click()
   await expect(page.getByText('Se enviará el resultado a los padres. ¿Desea continuar?')).toBeVisible()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
@@ -283,6 +288,7 @@ test('Ficha: cada gol del rival se le suma como gol en contra al portero (solo a
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
 
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Iniciar partido' }).click()
   // Solo el portero (Luis Pérez) tiene "Gol en contra"
   await expect(page.getByRole('button', { name: 'Agregar Gol en contra a Luis Pérez' }).first()).toBeAttached()
   await expect(page.getByRole('button', { name: 'Agregar Gol en contra a Ana López' })).toHaveCount(0)
@@ -293,7 +299,7 @@ test('Ficha: cada gol del rival se le suma como gol en contra al portero (solo a
   await page.getByRole('button', { name: 'Agregar Gol a Ana López' }).first().click()
   await expect(page.getByRole('status', { name: 'Marcador de Nosotros' })).toHaveText('1')
 
-  await page.getByRole('button', { name: 'Publicar resultado' }).click()
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Fin del partido' }).click()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
   const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!
@@ -325,6 +331,7 @@ test('Ficha: si empatan, «Se fueron a penales» abre la sección de penales apa
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
 
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Iniciar partido' }).click()
   // 0–0 es empate: aparece el botón
   const penales = page.getByRole('button', { name: 'Se fueron a penales' })
   await expect(penales).toBeVisible()
@@ -345,7 +352,7 @@ test('Ficha: si empatan, «Se fueron a penales» abre la sección de penales apa
   await expect(seccion.getByText('El marcador ya no está empatado')).toBeVisible()
   await page.getByRole('button', { name: 'Restar a Liceo Norte', exact: true }).click()
 
-  await page.getByRole('button', { name: 'Publicar resultado' }).click()
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Fin del partido' }).click()
   await expect(page.getByRole('dialog').getByText('Penales: 2–1')).toBeVisible()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:app/features/achievements/presentation/achievements_section.dart';
 import 'package:app/app.dart';
 import 'package:app/features/calendar/data/event_models.dart';
 import 'package:app/features/calendar/presentation/result_hero.dart';
@@ -533,5 +534,18 @@ void main() {
     expect(find.text('Forma parte de Sub-12.'), findsOneWidget);
     expect(find.text('Demo'), findsOneWidget);
     expect(find.byIcon(Icons.verified), findsOneWidget);
+
+    await tester.ensureVisible(find.byType(AchievementBadge));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(AchievementBadge));
+    await tester.pumpAndSettle();
+    expect(find.text('INSCRITO'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.textContaining('Sub-12 · '),
+      ),
+      findsOneWidget,
+    );
   });
 }

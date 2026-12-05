@@ -53,6 +53,17 @@ class PlansAndAppTest extends TestCase
         $this->as($papa)->getJson('/api/app/plan')->assertOk()->assertJsonPath('data.level', 'free')->assertJsonMissingPath('data.price');
     }
 
+    public function test_logros_del_hijo(): void
+    {
+        ['papa' => $papa, 'ana' => $ana, 'otro' => $otro, 'team' => $team] = $this->escenario();
+        \Illuminate\Support\Facades\DB::table('player_achievements')->insert(['player_id' => $ana->id, 'team_id' => $team->id, 'code' => 'demo_inscrito',
+            'title' => 'Inscrito', 'description' => 'Forma parte de Sub-12.', 'icon' => 'badge', 'awarded_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/achievements")->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'Inscrito')->assertJsonPath('data.0.is_demo', true)
+            ->assertJsonPath('data.0.team.name', 'Sub-12')->assertJsonPath('data.0.team.sport_code', 'soccer');
+        $this->as($papa)->getJson("/api/app/children/{$otro->id}/achievements")->assertForbidden();
+    }
+
     public function test_padre_no_ve_hijos_ajenos(): void
     {
         ['papa' => $papa, 'otro' => $otro] = $this->escenario();

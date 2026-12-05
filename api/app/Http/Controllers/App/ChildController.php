@@ -181,6 +181,25 @@ class ChildController extends Controller
         return response()->json(['data' => \App\Support\Evaluation::payload($player->id, (int) $data['sport_id'])]);
     }
 
+    /** Logros del hijo (por equipo), más recientes primero. ?team_id= filtra. */
+    public function achievements(Request $request, Player $player): JsonResponse
+    {
+        $this->authorizeChild($request, $player);
+        $rows = \Illuminate\Support\Facades\DB::table('player_achievements as a')
+            ->leftJoin('teams as t', 't.id', '=', 'a.team_id')->leftJoin('sports as s', 's.id', '=', 't.sport_id')
+            ->where('a.player_id', $player->id)
+            ->when($request->integer('team_id'), fn ($q, $t) => $q->where('a.team_id', $t))
+            ->orderByDesc('a.awarded_at')->orderByDesc('a.id')
+            ->get(['a.id', 'a.code', 'a.title', 'a.description', 'a.icon', 'a.awarded_at', 'a.team_id', 't.name as team_name', 's.code as sport_code']);
+
+        return response()->json(['data' => $rows->map(fn ($r) => [
+            'id' => $r->id, 'code' => $r->code, 'title' => $r->title, 'description' => $r->description, 'icon' => $r->icon,
+            'awarded_at' => \Carbon\Carbon::parse($r->awarded_at)->toIso8601String(),
+            'team' => $r->team_id ? ['id' => $r->team_id, 'name' => $r->team_name, 'sport_code' => $r->sport_code] : null,
+            'is_demo' => str_starts_with($r->code, 'demo_'),
+        ])->values()]);
+    }
+
     public function event(Request $request, Player $player, int $eventId): JsonResponse
     {
         [$level, $limits] = $this->authorizeChild($request, $player);

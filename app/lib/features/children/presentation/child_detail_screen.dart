@@ -19,6 +19,7 @@ import '../application/local_photos.dart';
 import '../data/children_models.dart';
 import '../data/children_repository.dart';
 import '../../reports/presentation/reports_section.dart';
+import '../../achievements/presentation/achievements_section.dart';
 import 'child_avatar.dart';
 
 /// Ficha del hijo: colegio, deportes y equipos. Permite desvincularlo.
@@ -237,6 +238,7 @@ class _ChildDetailState extends ConsumerState<_ChildDetail> {
                 )
               else
                 for (final team in child.teams) _TeamCard(team: team),
+              AchievementsSection(child: child),
               const SizedBox(height: 24),
               TextButton.icon(
                 onPressed: _unlinking ? null : _unlink,

@@ -207,6 +207,7 @@ class _ChildDetailState extends ConsumerState<_ChildDetail> {
             child: _SeasonStats(stats: sportStats),
           ),
         if (child.sports.any((s) => s.id != null)) _Evaluation(child: child),
+        AchievementsSection(child: child),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
           child: Column(
@@ -238,7 +239,6 @@ class _ChildDetailState extends ConsumerState<_ChildDetail> {
                 )
               else
                 for (final team in child.teams) _TeamCard(team: team),
-              AchievementsSection(child: child),
               const SizedBox(height: 24),
               TextButton.icon(
                 onPressed: _unlinking ? null : _unlink,

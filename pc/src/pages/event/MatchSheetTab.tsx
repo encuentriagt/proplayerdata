@@ -1,5 +1,5 @@
 import { RATING_ATTRS, ratingsFromEvent, ratingsPayload, sameRatings, type RatingCode, type RatingsState } from '../../lib/ratings'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, BellRing, Check, ChevronDown, Clock, Flag, Minus, Pause, Pencil, Play, Plus, RotateCcw, Target, Trash2 } from 'lucide-react'
 import { useOrg } from '../../lib/org'
@@ -13,6 +13,9 @@ import { fmt } from '../../lib/dates'
 import type { EventDetail, LiveScore, PcEvent, RosterEntry } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
+
+/** Marcador y estadísticas bloqueados hasta «Iniciar partido» (pedido del dueño). */
+const ScoringLocked = createContext(false)
 
 export function MatchSheetTab({ event }: { event: EventDetail }) {
   const roster = useRoster(event.team_id)
@@ -97,6 +100,8 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const concluded = published || ended || clockStopped
   const wentOut = new Set(savedSubs(state).map((x) => x.out_id).filter((id): id is number => id !== null))
   const matchStarted = clockUsed || (!sport.period_minutes && !!event.starts_at && Date.now() >= Date.parse(event.starts_at))
+  // Marcador y estadísticas: solo con el partido iniciado (o ya terminado/publicado, para corregir).
+  const scoringLocked = !(published || ended || matchStarted)
   const matchOver = published || ended || (clockUsed ? clockStopped : Date.now() >= scheduledEnd)
   const save = usePcMutation<boolean, PcEvent & { warnings: string[] }>({
     method: 'PUT', path: `events/${event.id}/match-sheet`, idempotent: true,
@@ -213,6 +218,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const warnings = subWarnings(state)
 
   return (
+    <ScoringLocked.Provider value={scoringLocked}>
     <div className="flex flex-col gap-4 pb-28 lg:pb-0">
       {draftOffer && draft && (
         <Alert tone="warning" title="Hay un borrador sin enviar en este dispositivo">
@@ -252,6 +258,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       {/* Marcador */}
       <section aria-labelledby="score-h" className="card px-4 py-5">
         <h2 id="score-h" className="sr-only">Marcador</h2>
+        {scoringLocked && (
+          <p className="mb-3 rounded-[10px] bg-warn-bg px-3 py-2 text-center text-sm font-semibold text-warn-ink" role="status">
+            Inicie el partido (botón «Iniciar partido» del reloj) para cambiar el marcador y las estadísticas.
+          </p>
+        )}
         <div className="flex items-start justify-center gap-2 sm:gap-10">
           <ScoreAuto label="Nosotros" value={state.score_us} />
           <span className="num mt-10 text-3xl text-muted" aria-hidden>–</span>
@@ -382,7 +393,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       </section>
 
       {/* Penales: aparte, solo si el partido terminó empatado */}
-      {isTied(state) && !state.shootout.on && (
+      {isTied(state) && !state.shootout.on && !scoringLocked && (
         <button type="button" className="btn-secondary w-full"
           onClick={() => update((s) => ({ ...s, shootout: { ...s.shootout, on: true } }))}>
           <Target className="size-5" aria-hidden /> Se fueron a penales
@@ -569,6 +580,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         )}
       </ConfirmDialog>
     </div>
+    </ScoringLocked.Provider>
   )
 }
 
@@ -778,16 +790,17 @@ function ScoreAuto({ label, value, name }: { label: string; value: number; name?
 
 /** Marcador del rival: solo con − y + (no se escribe: cada gol del rival suma el gol en contra del portero). */
 function ScoreInput({ label, value, onStep, primary = false, prefix }: { label: string; value: number; onStep: (d: 1 | -1) => void; primary?: boolean; prefix?: string }) {
+  const locked = useContext(ScoringLocked)
   const id = `score-${prefix ?? ''}${label}`
   const aria = prefix ? `${prefix} de ${label}` : label
   return (
     <div className="flex flex-col items-center">
       <span id={id} className="caps mb-2 max-w-36 truncate">{label}</span>
       <div className="flex items-center gap-2 sm:gap-3">
-        <RoundButton kind="minus" label={`Restar a ${aria}`} disabled={value <= 0} onClick={() => onStep(-1)} size="lg" />
+        <RoundButton kind="minus" label={`Restar a ${aria}`} disabled={locked || value <= 0} onClick={() => onStep(-1)} size="lg" />
         <output aria-labelledby={id} aria-label={`${aria}: ${value}`} aria-live="polite"
           className="num grid h-16 w-14 place-items-center text-center text-6xl sm:w-20">{value}</output>
-        <RoundButton kind="plus" label={`Sumar a ${aria}`} filled={primary} onClick={() => onStep(1)} size="lg" />
+        <RoundButton kind="plus" label={`Sumar a ${aria}`} filled={primary} disabled={locked} onClick={() => onStep(1)} size="lg" />
       </div>
     </div>
   )
@@ -830,12 +843,13 @@ function PlayerSelect({ label, players, value, onChange, empty = '—' }: { labe
 
 /** Estadística: − número + (diseño). Las etiquetas accesibles se mantienen ("Agregar Gol a Ana López"). */
 function StatStepper({ label, player, value, onMinus, onPlus, hideLabel = false }: { label: string; player: string; value: number; onMinus: () => void; onPlus: () => void; hideLabel?: boolean }) {
+  const locked = useContext(ScoringLocked)
   return (
     <div className="flex items-center justify-center gap-1.5">
       {!hideLabel && <span className="mr-0.5 text-xs font-semibold text-muted">{label}</span>}
-      <RoundButton kind="minus" label={`Quitar ${label} a ${player}`} disabled={!value} onClick={onMinus} />
+      <RoundButton kind="minus" label={`Quitar ${label} a ${player}`} disabled={locked || !value} onClick={onMinus} />
       <span className="num w-6 text-center text-xl" aria-live="polite">{value}</span>
-      <RoundButton kind="plus" label={`Agregar ${label} a ${player}`} onClick={onPlus} />
+      <RoundButton kind="plus" label={`Agregar ${label} a ${player}`} disabled={locked} onClick={onPlus} />
     </div>
   )
 }

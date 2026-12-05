@@ -98,6 +98,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::get('children', [ChildController::class, 'index']);
         Route::get('events', [ChildController::class, 'calendar']);
         Route::get('children/{player}/evaluation', [ChildController::class, 'evaluation']);
+        Route::get('children/{player}/achievements', [ChildController::class, 'achievements']);
         Route::get('children/{player}/reports', [ChildController::class, 'reports']);
         Route::get('children/{player}/events', [ChildController::class, 'events']);
         Route::get('children/{player}/events/{eventId}', [ChildController::class, 'event'])->whereNumber('eventId');

@@ -183,6 +183,27 @@ final class EventNotifier
         return [$notified, $unchanged];
     }
 
+    /** «Ana ya tiene su evaluación del partido vs Liceo Norte» (una vez por niño y partido). */
+    public function ratingAvailable(Event $event, array $playerIds): int
+    {
+        if ($this->seasonClosed($event)) {
+            return 0;
+        }
+        $event->loadMissing('team');
+        $rival = $event->opponent_name ?: 'el rival';
+        $sent = 0;
+        foreach (Player::whereIn('id', $playerIds)->get() as $p) {
+            $sent += $this->notifications->notify(
+                $this->guardiansOf([$p->id]), 'player_rating', "event:{$event->id}:rating:{$p->id}",
+                "{$p->first_name} ya tiene su evaluación del partido vs {$rival}", "{$event->team->name} vs {$rival}",
+                ['event_id' => $event->id, 'team_id' => $event->team_id, 'player_id' => $p->id, 'child_name' => $p->first_name],
+                $event->organization_id, $p->id,
+            );
+        }
+
+        return $sent;
+    }
+
     /** Cambio en el partido: «Luis entró al partido» / «Ana salió del partido · Jugó 25 minutos». */
     public function substitution(Event $event, int $subId, int $inId, int $outId, int $minute, int $minutesOut): int
     {

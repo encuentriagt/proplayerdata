@@ -333,6 +333,51 @@ class EventsTest extends TestCase
         $this->as($coach)->postJson("$url/kickoff", ['period' => 1])->assertStatus(422);
     }
 
+    public function test_evaluacion_del_jugador_por_partido(): void
+    {
+        ['org' => $org, 'coach' => $coach, 'team' => $team, 'otro' => $otro, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();
+        $otroCoach = $this->member($org, 'otro@x.test', 'coach');
+        $this->assign($otro, $otroCoach);
+        $id = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->addMinutes(5)->toDateTimeString(),
+            'opponent_name' => 'Liceo Norte', 'publish' => true, 'callups' => [['player_id' => $ana->id], ['player_id' => $beto->id]]])->json('data.id');
+        $url = $this->base."/events/{$id}";
+        $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present', 'is_starter' => true], ['player_id' => $beto->id, 'status' => 'present', 'is_starter' => false]]])->assertOk();
+        $this->as($coach)->getJson($url)->assertJsonPath('data.player_ratings', []);
+        $r = ['player_id' => $ana->id, 'tactics' => 8, 'attitude' => 9, 'speed' => 7, 'technique' => 8, 'physical' => null];
+
+        // Antes de terminar → not_finished.
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [$r]])->assertStatus(422)->assertJsonPath('error.code', 'not_finished');
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 1])->assertOk();
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 2])->assertOk();
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 2, 'pause' => true])->assertOk(); // «Fin del partido» (fútbol: 2 tiempos)
+
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['tactics' => 11] + $r]])->assertStatus(422);
+        $this->as($otroCoach)->putJson("$url/player-ratings", ['ratings' => [$r]])->assertForbidden();
+        // Ficha guardada: Beto con 0 minutos no jugó.
+        $this->as($coach)->putJson("$url/match-sheet", ['score_us' => 1, 'score_them' => 0,
+            'lineup' => [['player_id' => $ana->id, 'is_starter' => true, 'minutes_played' => 90], ['player_id' => $beto->id, 'is_starter' => false, 'minutes_played' => 0]], 'actions' => []])->assertOk();
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $beto->id, 'tactics' => 5]]])->assertStatus(422)->assertJsonPath('error.code', 'player_not_played');
+
+        // Guardar antes de publicar: sin aviso.
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [$r]])->assertOk()->assertJsonPath('data.count', 1);
+        $this->as($coach)->getJson($url)->assertJsonPath('data.player_ratings.0.tactics', 8)->assertJsonPath('data.player_ratings.0.physical', null);
+        $this->assertSame(0, UserNotification::where('kind', 'player_rating')->count());
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.rating', null); // sin resultado publicado
+
+        // Publicar; guardar de nuevo avisa una sola vez.
+        $this->as($coach)->putJson("$url/match-sheet", ['score_us' => 1, 'score_them' => 0, 'publish' => true,
+            'lineup' => [['player_id' => $ana->id, 'is_starter' => true, 'minutes_played' => 90], ['player_id' => $beto->id, 'is_starter' => false, 'minutes_played' => 0]], 'actions' => []])->assertOk();
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['physical' => 6] + $r]])->assertOk();
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['physical' => 7] + $r]])->assertOk();
+        $n = UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->get();
+        $this->assertSame(['Ana ya tiene su evaluación del partido vs Liceo Norte'], $n->pluck('title')->all());
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertOk()
+            ->assertJsonPath('data.rating', ['tactics' => 8, 'attitude' => 9, 'speed' => 7, 'technique' => 8, 'physical' => 7]);
+        // Quien no viene queda sin evaluación.
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => []])->assertOk()->assertJsonPath('data.count', 0);
+        $this->as($coach)->getJson($url)->assertJsonPath('data.player_ratings', []);
+    }
+
     public function test_asistencia_lesion_quitar_y_avisos(): void
     {
         ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();

@@ -166,6 +166,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::post('events/{event}/substitutions', [EventController::class, 'substitution'])->middleware('idempotent');
         Route::delete('events/{event}/substitutions/{subId}', [EventController::class, 'destroySubstitution'])->whereNumber('subId');
         Route::post('events/{event}/kickoff', [EventController::class, 'kickoff'])->middleware('idempotent');
+        Route::put('events/{event}/player-ratings', [EventController::class, 'playerRatings'])->middleware('idempotent');
         Route::put('events/{event}/match-sheet', [EventController::class, 'matchSheet'])->middleware('idempotent');
 
         Route::get('invitations', [InvitationController::class, 'index']);

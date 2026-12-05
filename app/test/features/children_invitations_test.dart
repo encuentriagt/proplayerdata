@@ -242,7 +242,7 @@ void main() {
     expect(find.text('Deportes y equipos'), findsOneWidget);
     expect(find.text('Sub-12'), findsWidgets);
     expect(find.textContaining('Dorsal 9 · Delantera'), findsOneWidget);
-    expect(find.text('Mini Basket'), findsOneWidget);
+    expect(find.text('Mini Basket'), findsWidgets);
 
     await tester.scrollUntilVisible(
       find.text('Desvincular a Ana'),

@@ -148,6 +148,21 @@ FakeApi _api({
           },
         ],
       });
+    case ('GET', 'app/children/21/achievements'):
+      return const FakeResponse(200, {
+        'data': [
+          {
+            'id': 1,
+            'code': 'demo_inscrito',
+            'title': 'Inscrito',
+            'description': 'Forma parte de Sub-12.',
+            'icon': 'badge',
+            'awarded_at': '2026-11-02T09:00:00-06:00',
+            'team': {'id': 5, 'name': 'Sub-12', 'sport_code': 'soccer'},
+            'is_demo': true,
+          },
+        ],
+      });
     case ('GET', 'app/children/21/evaluation'):
       return const FakeResponse(200, {
         'data': {
@@ -501,5 +516,22 @@ void main() {
       find.bySemanticsLabel(RegExp('Actitud 90, Velocidad 72')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('perfil: logros como medallas', (tester) async {
+    await _pump(tester, _api());
+    await tester.tap(find.text('Atletas').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ana López').first);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Inscrito'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('LOGROS'), findsOneWidget);
+    expect(find.text('Forma parte de Sub-12.'), findsOneWidget);
+    expect(find.text('Demo'), findsOneWidget);
+    expect(find.byIcon(Icons.verified), findsOneWidget);
   });
 }

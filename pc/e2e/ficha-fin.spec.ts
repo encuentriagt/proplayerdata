@@ -63,3 +63,46 @@ test('Ficha: solo salen los que llegaron; No asiste, Lesión y No justificado no
   await expect(page.getByRole('button', { name: 'Agregar Gol a Ana López' }).first()).toBeAttached()
   await expect(page.getByRole('button', { name: 'Agregar Gol a Luis Pérez' })).toHaveCount(0)
 })
+
+test('Ficha: al terminar el partido, evaluación de 1 a 10 por jugador (Táctica, Actitud, Velocidad, Técnica, Físico) que se guarda con el resultado', async ({ page }) => {
+  const api = mockApi(page)
+  await page.goto('/colegio-demo/login')
+  await page.getByLabel('Correo electrónico').fill('coach@demo.gt')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Secreta12345')
+  await page.getByRole('button', { name: 'Ingresar' }).click()
+  await expect(page.getByRole('heading', { name: /Hola/ })).toBeVisible()
+  const id = await page.evaluate(async () => {
+    const base = '/api/pc/orgs/colegio-demo/events'
+    const d = new Date(Date.now() - 6 * 3600e3 - 864e5).toISOString().slice(0, 10)
+    const r = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: true,
+        callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
+    const ev = (await r.json()).data.id
+    await fetch(`${base}/${ev}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: true }] }) })
+    return ev
+  })
+  await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
+  // Antes de terminar no hay evaluación
+  await expect(page.getByRole('group', { name: 'Evaluación del partido de Ana López' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Guardar y publicar resultado del partido' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Publicar', exact: true }).click()
+  await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
+
+  // Terminado: por jugador, los 5 criterios de 1 a 10
+  const ana = page.getByRole('group', { name: 'Evaluación del partido de Ana López' })
+  await expect(ana).toBeVisible()
+  await ana.getByLabel('Táctica de Ana López').selectOption('8')
+  await ana.getByLabel('Actitud de Ana López').selectOption('10')
+  await ana.getByLabel('Físico de Ana López').selectOption('7')
+  await expect(page.getByRole('button', { name: 'Guardar corrección' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Guardar y publicar resultado del partido' }).click()
+  await expect(page.getByRole('dialog')).toContainText('La evaluación del partido se publica en la App.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Guardar y publicar', exact: true }).click()
+  await expect.poll(() => api.calls.find((c) => c.method === 'PUT' && c.path.endsWith('/player-ratings'))?.body).toEqual({ ratings: [
+    { player_id: 15, tactics: 8, attitude: 10, speed: null, technique: null, physical: 7 },
+  ] })
+  // Al volver a entrar se ve lo guardado
+  await page.reload()
+  await expect(page.getByLabel('Actitud de Ana López')).toHaveValue('10')
+})

@@ -262,6 +262,8 @@ export interface EventDetail extends PcEvent {
   lineup: LineupEntry[]
   actions: MatchAction[]
   player_stats: { player_id: number; minutes_played: number | null; stats: Record<string, number> }[]
+  /** Evaluación por partido (1–10) de cada jugador (pedida a la API, v1.33). Sin el campo, la PC no muestra la sección. */
+  player_ratings?: import('./ratings').PlayerRating[]
 }
 
 export interface Member {

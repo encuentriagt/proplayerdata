@@ -321,11 +321,18 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       e.actions.push(sub)
       return ok(route, { substitution: { id: sub.id, out_player_id: body.out_player_id, in_player_id: body.in_player_id, minute: body.minute }, notified: 2, minutes_out: body.minute - (since.get(body.out_player_id) ?? 0) }, 201)
     }
-    const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish|live-score|lineup-notify))?$/)
+    const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish|live-score|lineup-notify|player-ratings))?$/)
     if (m) {
       const e = events[Number(m[1])]
       if (!e) return ok(route, null, 404)
-      if (!m[2] && method === 'GET') return ok(route, e)
+      // v1.33 (pedido al backend): evaluación por partido 1–10
+      if (!m[2] && method === 'GET') return ok(route, e.type === 'match' ? { ...e, player_ratings: e.player_ratings ?? [] } : e)
+      if (m[2] === 'player-ratings' && method === 'PUT') {
+        const bad = (body.ratings ?? []).some((r: any) => ['tactics', 'attitude', 'speed', 'technique', 'physical'].some((k) => r[k] !== null && (!Number.isInteger(r[k]) || r[k] < 1 || r[k] > 10)))
+        if (bad) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'validation_failed', message: 'Cada valor va de 1 a 10.' } }) })
+        e.player_ratings = body.ratings
+        return ok(route, { count: body.ratings.length })
+      }
       if (!m[2] && method === 'DELETE') { delete events[e.id]; return ok(route, { ok: true }) }
       if (!m[2] && method === 'PATCH') {
         Object.assign(e, body)

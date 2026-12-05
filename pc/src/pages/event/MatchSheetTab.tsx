@@ -1,3 +1,4 @@
+import { RATING_ATTRS, ratingsFromEvent, ratingsPayload, sameRatings, type RatingCode, type RatingsState } from '../../lib/ratings'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, BellRing, Check, ChevronDown, Clock, Flag, Minus, Pause, Pencil, Play, Plus, RotateCcw, Target, Trash2 } from 'lucide-react'
@@ -102,11 +103,25 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
     body: (publish) => toPayload(state, publish),
     invalidate: [['event', event.id], ['events']],
     onSuccess: (r, publish) => {
+      if (ratingsDirty) saveRatings.mutate()
       clearDraft(slug, event.id)
       touched.current = false
       setConfirmPublish(false)
       setResult({ published: publish, correction: published, warnings: r.warnings ?? [] })
     },
+  })
+
+  // Evaluación por partido (1–10): la API la publica en la App con el resultado. Solo si la API ya manda `player_ratings`.
+  const ratingsOn = Array.isArray(event.player_ratings)
+  const initialRatings = useMemo(() => ratingsFromEvent(event.player_ratings), [event.player_ratings])
+  const [ratings, setRatings] = useState<RatingsState>(initialRatings)
+  useEffect(() => setRatings(initialRatings), [initialRatings])
+  const ratingsDirty = ratingsOn && !sameRatings(ratings, initialRatings)
+  const rate = (id: number, code: RatingCode, v: number | null) => { setResult(null); setRatings((m) => ({ ...m, [id]: { ...m[id], [code]: v } })) }
+  const saveRatings = usePcMutation<void, unknown>({
+    method: 'PUT', path: `events/${event.id}/player-ratings`, idempotent: true,
+    body: () => ratingsPayload(ratings, new Set(Object.entries(state.lineup).filter(([, r]) => r.played).map(([id]) => Number(id)))),
+    invalidate: [['event', event.id]],
   })
 
   const rosterById = new Map(roster.map((r) => [r.id, r]))
@@ -215,6 +230,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       )}
       {result?.warnings.map((w) => <Alert key={w} tone="warning">{w}</Alert>)}
       <ErrorAlert error={save.error} />
+      <ErrorAlert error={saveRatings.error} />
       {published && !result && (
         <Alert tone="info">El resultado ya está publicado. Cada corrección queda publicada; si cambia el marcador, se avisará a los padres.</Alert>
       )}
@@ -503,7 +519,8 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       {(concluded || savedSubs(state).length > 0) && (
         <MinutesSummary
           players={players.filter((p) => (times.has(p.id) || state.lineup[p.id]?.minutes_manual) && (concluded || wentOut.has(p.id)))}
-          lineup={state.lineup} times={times} duration={state.duration} finished={published} hasSubs={savedSubs(state).length > 0} />
+          lineup={state.lineup} times={times} duration={state.duration} finished={published} hasSubs={savedSubs(state).length > 0}
+          ratings={ratingsOn && concluded ? ratings : null} onRate={rate} />
       )}
 
       {/* Al final de la ficha: «Finalizar partido» (publica el resultado; quien sigue en la cancha suma hasta el final) */}
@@ -530,7 +547,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             </button>
           )}
           <button className="btn-primary flex-1 sm:flex-none" disabled={save.isPending || !matchOver} onClick={() => (published ? setConfirmPublish(true) : openFinish())}>
-            {published ? 'Guardar corrección' : 'Publicar resultado'}
+            Guardar y publicar resultado del partido
           </button>
         </div>
         {!matchOver && (
@@ -540,11 +557,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         )}
       </div>
 
-      <ConfirmDialog open={confirmPublish} title={published ? '¿Guardar la corrección?' : '¿Finalizar el partido y publicar el resultado?'}
-        confirmLabel={published ? 'Guardar' : 'Publicar'} busy={save.isPending}
+      <ConfirmDialog open={confirmPublish} title={published ? '¿Guardar y publicar el resultado del partido?' : '¿Finalizar el partido y publicar el resultado?'}
+        confirmLabel={published ? 'Guardar y publicar' : 'Publicar'} busy={save.isPending}
         onConfirm={() => save.mutate(true)} onCancel={() => setConfirmPublish(false)}>
         {published
-          ? 'Si cambió el marcador, se avisará a los padres.'
+          ? `Si cambió el marcador, se avisará a los padres.${ratingsDirty ? ' La evaluación del partido se publica en la App.' : ''}`
           : `Se enviará el resultado a los padres. ¿Desea continuar?${state.duration ? ` Quien sigue en la cancha suma hasta el minuto ${state.duration}.` : ''}`}
         <p className="mt-2 font-display text-3xl font-extrabold italic text-ink">{state.score_us}–{state.score_them}</p>
         {state.shootout.on && isTied(state) && (
@@ -645,7 +662,11 @@ function MatchClockCard({ starts, periods, periodMinutes, pausedAt, onStart, onP
  * Cuánto jugó cada uno. Solo cuentan los cambios guardados. Quien sigue en la cancha suma hasta el final:
  * mientras no se publique el resultado se muestra «En la cancha»; al publicarlo, «Jugó todo el partido».
  */
-function MinutesSummary({ players, lineup, times, duration, finished, hasSubs }: { players: RosterEntry[]; lineup: SheetState['lineup']; times: ReturnType<typeof playTimes>; duration: number | null; finished: boolean; hasSubs: boolean }) {
+function MinutesSummary({ players, lineup, times, duration, finished, hasSubs, ratings, onRate }: {
+  players: RosterEntry[]; lineup: SheetState['lineup']; times: ReturnType<typeof playTimes>; duration: number | null; finished: boolean; hasSubs: boolean
+  /** Evaluación del partido (1–10) por jugador; null = no se muestra. */
+  ratings: RatingsState | null; onRate: (id: number, code: RatingCode, v: number | null) => void
+}) {
   if (!players.length) return null
   const rows = players.map((p) => {
     const r = lineup[p.id]
@@ -667,10 +688,11 @@ function MinutesSummary({ players, lineup, times, duration, finished, hasSubs }:
       <p className="mb-3 text-sm text-muted">
         {hasSubs ? 'Cuentan los titulares y los cambios guardados' : 'Cuentan los titulares; los cambios se suman al guardarlos'}{duration ? `, con la duración del partido (${duration}')` : ''}.
         {!finished && ' Quien sigue en la cancha suma hasta el final al publicar el resultado.'} Los padres los ven en la App.
+        {ratings && ' Evalúe a cada jugador de 1 a 10: se publica en la App con el resultado del partido.'}
       </p>
       <ul className="divide-y divide-line">
         {rows.map(({ p, minutes, manual, onField, detail }) => (
-          <li key={p.id} className="flex items-center gap-3 py-2">
+          <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
             <span className="num w-7 shrink-0 text-center text-lg">{p.jersey_number ?? '–'}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{p.full_name}</span>
@@ -680,6 +702,20 @@ function MinutesSummary({ players, lineup, times, duration, finished, hasSubs }:
               {minutes ?? '–'}<span className="text-base text-muted">'</span>
               {onField && !finished && !manual && minutes !== null && <span className="ml-1 align-middle font-sans text-[11px] not-italic text-muted">al final</span>}
             </span>
+            {ratings && (minutes ?? 0) > 0 && (
+              <div role="group" aria-label={`Evaluación del partido de ${p.full_name}`} className="grid w-full grid-cols-5 gap-1.5 sm:pl-10">
+                {RATING_ATTRS.map((a) => (
+                  <label key={a.code} className="flex min-w-0 flex-col gap-0.5 text-[11px] font-semibold text-muted">
+                    <span className="truncate">{a.name}</span>
+                    <select className="input min-h-10 px-2 text-sm text-ink" aria-label={`${a.name} de ${p.full_name}`}
+                      value={ratings[p.id]?.[a.code] ?? ''} onChange={(e) => onRate(p.id, a.code, e.target.value ? Number(e.target.value) : null)}>
+                      <option value="">—</option>
+                      {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
           </li>
         ))}
       </ul>

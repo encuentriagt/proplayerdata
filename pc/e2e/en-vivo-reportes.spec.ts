@@ -60,8 +60,8 @@ test('Marcador en vivo: «Notificar» avisa el gol con el goleador y muestra la 
   live = api.calls.filter((c) => c.path.endsWith('/live-score')).at(-1)!
   expect(live.body).toEqual({ score_us: 1, score_them: 1, side: 'them' })
 
-  // Con el resultado final publicado ya no hay «Notificar» («Fin del partido» detiene el reloj y abre la publicación)
-  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Fin del partido' }).click()
+  // Con el resultado final publicado ya no hay «Notificar» («Finalizar partido» detiene el reloj y abre la publicación)
+  await page.getByRole('button', { name: 'Finalizar partido' }).click()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
   await expect(notificar).toHaveCount(0)

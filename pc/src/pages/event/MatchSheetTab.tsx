@@ -106,7 +106,8 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const matchOver = published || ended || (clockUsed ? clockStopped : Date.now() >= scheduledEnd)
   const save = usePcMutation<boolean, PcEvent & { warnings: string[] }>({
     method: 'PUT', path: `events/${event.id}/match-sheet`, idempotent: true,
-    body: (publish) => toPayload(state, publish),
+    // Si el partido se ganó o perdió por default, se conserva al corregir (sin `forfeit` la API lo borra).
+    body: (publish) => ({ ...toPayload(state, publish), forfeit: event.forfeit ?? null }),
     invalidate: [['event', event.id], ['events']],
     onSuccess: (r, publish) => {
       if (ratingsDirty) saveRatings.mutate()
@@ -247,13 +248,17 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       {published && !result && (
         <Alert tone="info">El resultado ya está publicado. Cada corrección queda publicada; si cambia el marcador, se avisará a los padres.</Alert>
       )}
+      {event.forfeit && (
+        <Alert tone="info">
+          Partido {event.forfeit === 'win' ? 'ganado' : 'perdido'} por default. Al corregir la ficha se mantiene así: el marcador debe quedar {event.forfeit === 'win' ? 'a favor' : 'en contra'} y sin penales.
+        </Alert>
+      )}
 
       {/* Cronómetro: Iniciar → Pausa / Reanudar → Fin del partido. El minuto de los cambios se llena solo. */}
       {live && !!sport.period_minutes && (
         <div className="space-y-1">
           <MatchClockCard starts={clock.starts} periods={sport.periods ?? 1} periodMinutes={sport.period_minutes} pausedAt={clock.pausedAt}
-            onStart={clock.next} onPause={clock.pause} onResume={clock.next} busy={clock.busy} error={clock.error}
-            onFinish={finish} finishDisabled={save.isPending || state.subs.some((x) => x.saved === false)} />
+            onStart={clock.next} onPause={clock.pause} onResume={clock.next} busy={clock.busy} error={clock.error} />
           {clock.starts.length > 0 && (
             <div className="flex justify-end">
               <button className="btn-ghost min-h-9 text-sm" disabled={clock.busy} onClick={clock.restart}><RotateCcw className="size-4" aria-hidden /> Reiniciar reloj</button>
@@ -345,7 +350,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                 {statsFor(p.id).length > 0 && (
                   <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-line px-3 py-2.5">
                     {statsFor(p.id).map((t) => (
-                      <StatStepper key={t.code} label={statLabel(t)} player={p.full_name} value={statCount(state, p.id, t.code)}
+                      <StatStepper key={t.code} label={statLabel(t)} card={CARD_COLOR[t.code]} player={p.full_name} value={statCount(state, p.id, t.code)}
                         onMinus={() => minus(p.id, t.code)} onPlus={() => plus(p.id, t.code)} />
                     ))}
                   </div>
@@ -363,7 +368,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                 <th className="caps px-3 py-3 font-semibold">Jugó</th>
                 <th className="caps px-1 py-3 font-semibold">#</th>
                 <th className="caps px-3 py-3 font-semibold">Jugador · {playing.length} jugaron</th>
-                {statTypes.map((t) => <th key={t.code} className="caps px-2 py-3 text-center font-semibold">{statLabel(t)}</th>)}
+                {statTypes.map((t) => (
+                  <th key={t.code} className="caps px-2 py-3 text-center font-semibold">
+                    {CARD_COLOR[t.code] && <CardIcon color={CARD_COLOR[t.code]} className="mr-1.5" />}{statLabel(t)}
+                  </th>
+                ))}
                 {conceded && <th className="caps px-2 py-3 text-center font-semibold">{conceded.name} <span className="normal-case tracking-normal">(portero)</span></th>}
               </tr>
             </thead>
@@ -387,7 +396,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
                     </td>
                     {statTypes.map((t) => (
                       <td key={t.code} className="px-2 py-2">
-                        <StatStepper label={statLabel(t)} player={p.full_name} value={statCount(state, p.id, t.code)} hideLabel
+                        <StatStepper label={statLabel(t)} card={CARD_COLOR[t.code]} player={p.full_name} value={statCount(state, p.id, t.code)} hideLabel
                           onMinus={() => minus(p.id, t.code)} onPlus={() => plus(p.id, t.code)} />
                       </td>
                     ))}
@@ -559,7 +568,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             <h2 id="finish-h" className="title text-xl">Fin del partido</h2>
             <p className="text-sm text-muted">Publica el resultado y los minutos. Se avisa a los padres.</p>
           </div>
-          <button className="btn-primary" disabled={save.isPending || scoringLocked || state.subs.some((x) => x.saved === false)} onClick={finish}>
+          <button className="btn-danger" disabled={save.isPending || scoringLocked || state.subs.some((x) => x.saved === false)} onClick={finish}>
             <Flag className="size-5" aria-hidden /> Finalizar partido
           </button>
           {scoringLocked && <p className="w-full text-sm text-warn-ink">Inicie el partido (botón «Iniciar partido» del reloj) antes de finalizarlo.</p>}
@@ -582,7 +591,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         </div>
         {!matchOver && (
           <p className="mx-auto mt-1.5 max-w-6xl text-center text-xs text-muted lg:text-right">
-            {clockUsed ? 'Se habilitan al terminar el partido: toque «Fin del partido» para detener el reloj.' : 'Se habilitan cuando termine el partido.'}
+            {clockUsed ? 'Se habilitan al terminar el partido: toque «Finalizar partido» (abajo) para detener el reloj.' : 'Se habilitan cuando termine el partido.'}
           </p>
         )}
       </div>
@@ -651,9 +660,9 @@ function LiveMinute({ starts, periodMinutes, pausedAt }: { starts: string[]; per
 }
 
 /** Cronómetro del partido: Iniciar partido → Pausa (medio tiempo) → Reanudar → Fin del partido. */
-function MatchClockCard({ starts, periods, periodMinutes, pausedAt, onStart, onPause, onResume, onFinish, finishDisabled, busy, error }: {
+function MatchClockCard({ starts, periods, periodMinutes, pausedAt, onStart, onPause, onResume, busy, error }: {
   starts: string[]; periods: number; periodMinutes: number; pausedAt: number | null
-  onStart: () => void; onPause: () => void; onResume: () => void; onFinish: () => void; finishDisabled: boolean; busy: boolean; error: unknown
+  onStart: () => void; onPause: () => void; onResume: () => void; busy: boolean; error: unknown
 }) {
   const [now, setNow] = useState(() => Date.now())
   const running = starts.length > 0 && !pausedAt
@@ -673,16 +682,14 @@ function MatchClockCard({ starts, periods, periodMinutes, pausedAt, onStart, onP
         {pausedAt && <span className="chip bg-warn-bg px-2.5 py-1 text-[13px] text-warn-ink">En pausa</span>}
       </p>
       <div className="flex flex-wrap gap-2">
-        {!starts.length ? (
-          <button className={green} disabled={busy} onClick={onStart}><Play className="size-5" aria-hidden /> Iniciar partido</button>
-        ) : pausedAt ? (
+        {/* «Iniciar partido» queda a la vista pero deshabilitado una vez iniciado; el partido se termina con
+            «Finalizar partido» (abajo de la ficha). */}
+        {starts.length > 0 && (pausedAt ? (
           starts.length < periods && <button className={green} disabled={busy} onClick={onResume}><Play className="size-5" aria-hidden /> Reanudar</button>
         ) : (
           starts.length < periods && <button className="btn-secondary" disabled={busy} onClick={onPause}><Pause className="size-5" aria-hidden /> Pausa</button>
-        )}
-        {starts.length > 0 && (
-          <button className="btn-primary" disabled={finishDisabled} onClick={onFinish}><Flag className="size-5" aria-hidden /> Fin del partido</button>
-        )}
+        ))}
+        <button className={green} disabled={busy || starts.length > 0} onClick={onStart}><Play className="size-5" aria-hidden /> Iniciar partido</button>
       </div>
       {error != null && <div className="w-full"><ErrorAlert error={error} /></div>}
     </section>
@@ -861,13 +868,22 @@ function PlayerSelect({ label, players, value, onChange, empty = '—' }: { labe
 }
 
 /** Estadística: − número + (diseño). Las etiquetas accesibles se mantienen ("Agregar Gol a Ana López"). */
-function StatStepper({ label, player, value, onMinus, onPlus, hideLabel = false }: { label: string; player: string; value: number; onMinus: () => void; onPlus: () => void; hideLabel?: boolean }) {
+/** Tarjetas a color: amarilla y roja. */
+const CARD_COLOR: Record<string, 'yellow' | 'red'> = { yellow_card: 'yellow', red_card: 'red' }
+
+function CardIcon({ color, className = '' }: { color: 'yellow' | 'red'; className?: string }) {
+  return <span aria-hidden className={`inline-block h-4 w-3 shrink-0 -rotate-6 rounded-[2px] align-[-2px] shadow-sm ring-1 ring-black/10 ${color === 'yellow' ? 'bg-yellow-400' : 'bg-red-600'} ${className}`} />
+}
+
+function StatStepper({ label, player, value, onMinus, onPlus, hideLabel = false, card }: { label: string; player: string; value: number; onMinus: () => void; onPlus: () => void; hideLabel?: boolean; card?: 'yellow' | 'red' }) {
   const locked = useContext(ScoringLocked)
+  // Con tarjeta marcada, el número se resalta en amarillo o rojo.
+  const tone = card && value > 0 ? (card === 'yellow' ? 'rounded-md bg-yellow-400 text-black' : 'rounded-md bg-red-600 text-white') : ''
   return (
     <div className="flex items-center justify-center gap-1.5">
-      {!hideLabel && <span className="mr-0.5 text-xs font-semibold text-muted">{label}</span>}
+      {!hideLabel && <span className="mr-0.5 flex items-center gap-1 text-xs font-semibold text-muted">{card && <CardIcon color={card} />}{label}</span>}
       <RoundButton kind="minus" label={`Quitar ${label} a ${player}`} disabled={locked || !value} onClick={onMinus} />
-      <span className="num w-6 text-center text-xl" aria-live="polite">{value}</span>
+      <span className={`num w-7 text-center text-xl ${tone}`} aria-live="polite">{value}</span>
       <RoundButton kind="plus" label={`Agregar ${label} a ${player}`} disabled={locked} onClick={onPlus} />
     </div>
   )

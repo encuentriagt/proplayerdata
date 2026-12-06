@@ -1,5 +1,5 @@
 import { fmt } from '../../lib/dates'
-import { ATTENDANCE, CALLUP, HOME_AWAY } from '../../lib/labels'
+import { ATTENDANCE, CALLUP, HOME_AWAY, forfeitText } from '../../lib/labels'
 import { CONCEDED } from '../../lib/matchSheet'
 import type { MatchReport, MatchReportRow, ReportGroup } from '../../lib/eventReport'
 import type { Branding, EventDetail } from '../../lib/types'
@@ -62,6 +62,7 @@ export function EventReportPrint({ branding, event, report, generatedAt }: { bra
           <span className="tm r">{rival}</span>
         </div>}
         {m && so && <p className="mr-pen">Penales {so.score_us}–{so.score_them}</p>}
+        {m && event.forfeit && <p className="mr-pen">{forfeitText(event)}</p>}
       </ReportHero>
 
       {!m ? (

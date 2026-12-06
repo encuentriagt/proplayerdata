@@ -392,6 +392,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         e.score_them = body.score_them
         e.lineup = body.lineup
         e.shootout = body.shootout ?? null
+        e.forfeit = body.forfeit ?? null
         e.actions = body.actions.map((a: any) => ({ type: 'stat', ...a, ...(a.type === 'sub_in' ? { id: nextId++ } : {}) }))
         if (body.publish) { e.status = 'finished'; e.result_published_at ??= new Date().toISOString(); e.live = null }
         const scored = body.actions.filter((a: any) => a.stat_code === 'goal').reduce((n: number, a: any) => n + (a.value ?? 1), 0)

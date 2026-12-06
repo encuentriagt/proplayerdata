@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { CalendarX, Check, FileDown, Lock, MapPin, Pencil, Trash2 } from 'lucide-react'
+import { CalendarX, Check, ChevronDown, FileDown, Flag, Lock, MapPin, Pencil, SlidersHorizontal, ThumbsDown, Trophy, Trash2 } from 'lucide-react'
 import { capitalize, fmt } from '../lib/dates'
 import { CHIP, EVENT_STATUS, EVENT_TYPE, EVENT_TYPE_COLOR, HOME_AWAY, eventTitle, penaltiesText, scoreLabel } from '../lib/labels'
 import { isPendingSheet } from '../components/EventCard'
@@ -11,6 +11,8 @@ import { usePrintDocument } from '../lib/usePrintDocument'
 import { STEP_LABEL, missingStep, stepDone } from '../lib/eventSteps'
 import { EventReportPrint, eventReportFileName } from './event/EventReportPrint'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { SlideToConfirm } from '../components/SlideToConfirm'
+import { clearDraft } from '../lib/matchSheet'
 import { Alert, ErrorAlert, Spinner } from '../components/ui'
 import { CallupsTab } from './event/CallupsTab'
 import { AttendanceTab } from './event/AttendanceTab'
@@ -45,6 +47,15 @@ export function EventDetailPage() {
     method: 'POST', path: `events/${eventId}/publish`, idempotent: true, body: () => ({}),
     invalidate: [['events'], ['event', eventId]], onSuccess: () => setConfirmPublish(false),
   })
+  // Ganar / perder por default (no se presentó un equipo): publica el resultado 3–0 o 0–3 sin alineación ni estadísticas.
+  // `forfeit` lo guarda la API cuando lo soporte (hoy lo ignora); el marcador ya queda publicado.
+  const [forfeit, setForfeit] = useState<null | 'win' | 'loss'>(null)
+  const forfeitSave = usePcMutation<'win' | 'loss'>({
+    method: 'PUT', path: `events/${eventId}/match-sheet`, idempotent: true,
+    body: (f) => ({ score_us: f === 'win' ? 3 : 0, score_them: f === 'win' ? 0 : 3, publish: true, lineup: [], actions: [], shootout: null, forfeit: f }),
+    invalidate: [['events'], ['event', eventId]],
+    onSuccess: () => { clearDraft(slug, eventId); setForfeit(null) },
+  })
   const remove = usePcMutation({
     method: 'DELETE', path: `events/${eventId}`, invalidate: [['events']],
     onSuccess: () => navigate(`/${slug}/calendario`, { replace: true }),
@@ -73,6 +84,8 @@ export function EventDetailPage() {
   const showReport = !e.is_draft && e.status !== 'cancelled' && (e.type === 'match' || e.type === 'training')
   const reportReady = (e.type === 'match' && !!e.result_published_at) || (e.type === 'training' && isPast)
   const canReport = showReport && reportReady && !!roster.data
+  // Ganar / perder por default: partidos publicados sin resultado todavía.
+  const canForfeit = e.type === 'match' && !e.is_draft && e.status === 'scheduled' && !e.result_published_at
   // Pasos: 1 Convocatoria → 2 Asistencia → 3 Ficha. Se puede ver un paso, pero no editarlo sin el anterior.
   const lockOf = (t: Tab) => missingStep(e, t)
   const wanted: Tab = e.type === 'match' && isPast ? 'ficha' : isPast ? 'asistencia' : 'convocatoria'
@@ -117,6 +130,7 @@ export function EventDetailPage() {
         </div>
       )}
       <div className="mb-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={`chip ${EVENT_TYPE_COLOR[e.type]}`}>{e.type === 'training' ? 'Entreno' : EVENT_TYPE[e.type]}</span>
           {e.team_name && <Link to={`/${slug}/equipos/${e.team_id}`} className="chip bg-org-soft text-org-accent hover:brightness-95">{e.team_name}</Link>}
@@ -124,6 +138,33 @@ export function EventDetailPage() {
             : e.status === 'cancelled' ? <span className={`chip ${CHIP.cancelled}`}>Cancelado</span>
             : isPendingSheet(e) ? <span className={`chip ${CHIP.pendingSheet}`}>Ficha pendiente</span>
             : <span className={`chip ${e.status === 'finished' ? CHIP.ok : CHIP.neutral}`}>{EVENT_STATUS[e.status]}</span>}
+        </div>
+        {e.status === 'scheduled' && (
+          <OptionsMenu label={e.type === 'match' ? 'Opciones del partido' : e.type === 'training' ? 'Opciones del entreno' : 'Opciones de la actividad'}>
+            {(close) => (
+              <>
+                <Link role="menuitem" to={`/${slug}/eventos/${e.id}/editar`} className={MENU_ITEM}><Pencil className="size-4" aria-hidden /> Editar</Link>
+                <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); setConfirm('cancel') }}><CalendarX className="size-4" aria-hidden /> Cancelar actividad</button>
+                {canForfeit && (
+                  <>
+                    <div className="my-1 border-t border-line" role="separator" />
+                    <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); forfeitSave.reset(); setForfeit('win') }}><Trophy className="size-4" aria-hidden /> Ganar por default</button>
+                    <button role="menuitem" className={`${MENU_ITEM} text-red-700`} onClick={() => { close(); forfeitSave.reset(); setForfeit('loss') }}><ThumbsDown className="size-4" aria-hidden /> Perder por default</button>
+                  </>
+                )}
+                {canDelete && e.is_draft && (
+                  <>
+                    <div className="my-1 border-t border-line" role="separator" />
+                    <button role="menuitem" className={`${MENU_ITEM} text-red-700`} onClick={() => { close(); setConfirm('delete') }}><Trash2 className="size-4" aria-hidden /> Borrar</button>
+                  </>
+                )}
+                {canDelete && !e.is_draft && !e.result_published_at && (
+                  <p className="max-w-64 px-3 pb-1 pt-2 text-xs text-black/60">Para borrarlo, primero cancele la actividad (se avisará a los padres).</p>
+                )}
+              </>
+            )}
+          </OptionsMenu>
+        )}
         </div>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -159,20 +200,9 @@ export function EventDetailPage() {
 
         {/* Borrar: un borrador se borra directo; uno publicado primero se cancela (avisa a los padres) y luego se borra.
             Con resultado publicado no se borra (event_has_result). */}
-        {(e.status === 'scheduled' || (e.status === 'cancelled' && !e.result_published_at)) && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {e.status === 'scheduled' && (
-              <>
-                <Link to={`/${slug}/eventos/${e.id}/editar`} className="btn-secondary"><Pencil className="size-4" aria-hidden /> Editar</Link>
-                <button className="btn-secondary" onClick={() => setConfirm('cancel')}><CalendarX className="size-4" aria-hidden /> Cancelar actividad</button>
-              </>
-            )}
-            {canDelete && !e.result_published_at && (e.is_draft || e.status === 'cancelled') && (
-              <button className="btn-ghost text-red-700" onClick={() => setConfirm('delete')}><Trash2 className="size-4" aria-hidden /> Borrar</button>
-            )}
-            {canDelete && !e.result_published_at && !e.is_draft && e.status === 'scheduled' && (
-              <p className="w-full text-sm text-black/60">Para borrarlo, primero cancele la actividad (se avisará a los padres).</p>
-            )}
+        {canDelete && !e.result_published_at && e.status === 'cancelled' && (
+          <div className="mt-3">
+            <button className="btn-ghost text-red-700" onClick={() => setConfirm('delete')}><Trash2 className="size-4" aria-hidden /> Borrar</button>
           </div>
         )}
       </div>
@@ -238,6 +268,8 @@ export function EventDetailPage() {
         Aparecerá en la App y se avisará a los padres de los {e.callups.filter((c) => c.status === 'called').length} convocados{e.type === 'match' && e.callups.some((c) => c.status === 'not_called') ? ` y de los ${e.callups.filter((c) => c.status === 'not_called').length} no convocados` : ''}.
         <ErrorAlert error={publish.error} />
       </ConfirmDialog>
+      <ForfeitDialog kind={forfeit} opponent={e.opponent_name} busy={forfeitSave.isPending} error={forfeitSave.error}
+        onConfirm={() => forfeit && forfeitSave.mutate(forfeit)} onCancel={() => setForfeit(null)} />
       <ConfirmDialog open={confirm === 'cancel'} title="¿Cancelar esta actividad?" confirmLabel="Sí, cancelar" danger
         busy={cancel.isPending} onConfirm={() => cancel.mutate()} onCancel={() => setConfirm(null)}>
         {e.is_draft ? 'Es un borrador: no se avisará a nadie.' : 'Se avisará a los padres de los jugadores convocados.'}
@@ -250,5 +282,68 @@ export function EventDetailPage() {
       </ConfirmDialog>
       </div>
     </>
+  )
+}
+
+const MENU_ITEM = 'flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-black/5 focus-visible:bg-black/5 focus-visible:outline-none'
+
+/** Menú desplegable a la derecha («Opciones del partido»): se cierra al tocar fuera, con Escape o al elegir. */
+function OptionsMenu({ label, children }: { label: string; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (ev: PointerEvent) => { if (!ref.current?.contains(ev.target as Node)) setOpen(false) }
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open])
+  return (
+    <div ref={ref} className="relative">
+      <button className="btn-secondary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <SlidersHorizontal className="size-4" aria-hidden /> {label} <ChevronDown className={`size-4 transition ${open ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+      {open && (
+        <div role="menu" aria-label={label} className="absolute right-0 top-full z-30 mt-1.5 min-w-60 rounded-xl border border-line bg-white p-1.5 shadow-lg">
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Aviso de ganar / perder por default: se confirma deslizando (no con un toque). */
+function ForfeitDialog({ kind, opponent, busy, error, onConfirm, onCancel }: {
+  kind: null | 'win' | 'loss'; opponent: string | null; busy: boolean; error: unknown; onConfirm: () => void; onCancel: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (kind && !d.open) d.showModal?.()
+    if (!kind && d.open) d.close()
+  }, [kind])
+  const win = kind === 'win'
+  return (
+    <dialog ref={ref} onCancel={(ev) => { ev.preventDefault(); if (!busy) onCancel() }} aria-labelledby="forfeit-title"
+      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl p-0 backdrop:bg-black/50">
+      {kind && (
+        <div className="space-y-4 p-5">
+          <h2 id="forfeit-title" className="flex items-center gap-2 text-lg font-bold">
+            <Flag className="size-5" aria-hidden /> {win ? 'Ganar por default' : 'Perder por default'}
+          </h2>
+          <Alert tone="warning" title={`Se ${win ? 'ganará' : 'perderá'} por default. Confirme para continuar.`}>
+            Se publica el resultado {win ? '3–0' : '0–3'}{opponent ? ` contra ${opponent}` : ''}, sin alineación ni estadísticas, y se avisa a los padres. Después solo se puede corregir desde la ficha.
+          </Alert>
+          <ErrorAlert error={error} />
+          {/* key: al reabrir, el deslizador vuelve al inicio */}
+          <SlideToConfirm key={`${kind}-${!!error}`} danger={!win} disabled={busy} label={busy ? 'Publicando…' : 'Deslice para confirmar'} onConfirm={onConfirm} />
+          <div className="flex justify-end">
+            <button type="button" className="btn-secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </dialog>
   )
 }

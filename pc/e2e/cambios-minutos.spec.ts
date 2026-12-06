@@ -35,8 +35,20 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(page.getByRole('checkbox', { name: 'Luis Pérez jugó' })).toHaveCount(0)
 
   const cambios = page.getByRole('region', { name: /Cambios/ })
-  // Sin campo de duración: sin reloj se usa la reglamentaria (2×40 = 80)
+  // Sin campo de duración: se usa la reglamentaria (2×40 = 80)
   await expect(cambios.getByLabel('Duración del partido (min)')).toHaveCount(0)
+  // Antes de iniciar el partido no se pueden registrar cambios ni finalizarlo
+  await expect(cambios.getByRole('button', { name: 'Agregar cambio' })).toBeDisabled()
+  await expect(cambios.getByText('Inicie el partido (botón «Iniciar partido» del reloj) para registrar cambios.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Finalizar partido' })).toBeDisabled()
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Iniciar partido' }).click()
+  await expect(page.getByRole('button', { name: 'Finalizar partido' })).toBeEnabled()
+  // El reloj va por el minuto 10 (el inicio guardado en la API fue hace 9 min): el cambio toma ese minuto
+  await page.evaluate(async (ev) => {
+    await fetch(`/api/__test/clock/${ev}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periods: [{ period: 1, started_at: new Date(Date.now() - 9 * 60_000 - 5_000).toISOString(), paused_at: null }] }) })
+  }, id)
+  await page.reload()
   await cambios.getByRole('button', { name: 'Agregar cambio' }).click()
 
   // Sale primero (solo titulares en la cancha) y Entra después (el resto)
@@ -48,7 +60,6 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(entra.locator('option')).toHaveText(['—', '#1 Luis Pérez'])
   await sale.selectOption({ label: '#9 Ana López' })
   await entra.selectOption({ label: '#1 Luis Pérez' })
-  await cambios.getByLabel('Minuto').fill('10')
 
   // «Minutos jugados» no sale hasta que haya un cambio guardado (o termine el partido)
   const minutos = page.getByRole('region', { name: 'Minutos jugados' })
@@ -72,7 +83,6 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await cambios.getByRole('button', { name: 'Agregar cambio' }).click()
   await cambios.getByRole('combobox', { name: 'Sale', exact: true }).selectOption({ label: '#9 Ana López' })
   await cambios.getByRole('combobox', { name: 'Entra', exact: true }).selectOption({ label: '#1 Luis Pérez' })
-  await cambios.getByLabel('Minuto').fill('10')
   await cambios.getByRole('button', { name: 'Guardar cambio' }).click()
   await expect(cambios.getByRole('listitem', { name: "Cambio 1: sale #9 Ana López, entra #1 Luis Pérez, minuto 10" })).toBeVisible()
   await expect(cambios.getByRole('combobox', { name: 'Sale', exact: true })).toHaveCount(0)
@@ -82,7 +92,7 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(minutos.getByText("Titular, salió al 10'")).toBeVisible()
   await expect(minutos.getByText('Luis Pérez')).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Publicar resultado' }).click()
+  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Fin del partido' }).click()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
   // Al terminar, todos con sus minutos y la lista de jugadores completa

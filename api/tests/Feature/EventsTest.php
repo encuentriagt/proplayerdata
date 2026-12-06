@@ -378,6 +378,22 @@ class EventsTest extends TestCase
         $this->as($coach)->getJson($url)->assertJsonPath('data.player_ratings', []);
     }
 
+    public function test_ganado_por_default(): void
+    {
+        ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'papa' => $papa] = $this->setupTeam();
+        $id = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->addHour()->toDateTimeString(),
+            'opponent_name' => 'Liceo Norte', 'publish' => true, 'callups' => [['player_id' => $ana->id]]])->json('data.id');
+        $sheet = fn ($us, $them, $f) => ['score_us' => $us, 'score_them' => $them, 'publish' => true, 'lineup' => [], 'actions' => [], 'shootout' => null, 'forfeit' => $f];
+        $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", $sheet(0, 3, 'win'))->assertStatus(422);
+        $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", $sheet(3, 0, 'win'))->assertOk();
+        $this->as($coach)->getJson($this->base."/events/{$id}")->assertJsonPath('data.forfeit', 'win');
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.forfeit', 'win');
+        $this->assertStringContainsString('Sub-12 ganó por default 3–0 a Liceo Norte', UserNotification::where('user_id', $papa->id)->where('kind', 'match_result')->value('body'));
+        // Corregir a perdido: avisa la corrección.
+        $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", $sheet(0, 3, 'loss'))->assertOk();
+        $this->assertStringContainsString('perdió por default 0–3 ante Liceo Norte', UserNotification::where('user_id', $papa->id)->where('kind', 'match_result')->latest('id')->value('body'));
+    }
+
     public function test_asistencia_lesion_quitar_y_avisos(): void
     {
         ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();

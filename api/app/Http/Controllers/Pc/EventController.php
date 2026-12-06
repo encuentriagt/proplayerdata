@@ -806,6 +806,7 @@ class EventController extends Controller
             'actions.*.minute' => ['nullable', 'integer', 'min:0', 'max:600'],
             'actions.*.value' => ['nullable', 'integer', 'min:1', 'max:99'],
             'actions.*.note' => ['nullable', 'string', 'max:200'],
+            'forfeit' => ['sometimes', 'nullable', Rule::in(['win', 'loss'])],
             'shootout' => ['sometimes', 'nullable', 'array'],
             'shootout.score_us' => ['required_with:shootout', 'integer', 'min:0', 'max:99'],
             'shootout.score_them' => ['required_with:shootout', 'integer', 'min:0', 'max:99'],

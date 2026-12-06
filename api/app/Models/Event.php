@@ -139,6 +139,7 @@ class Event extends Model
             'published_at' => $this->published_at?->toIso8601String(),
             'score_us' => $this->score_us,
             'score_them' => $this->score_them,
+            'forfeit' => $this->forfeit, // win | loss | null: «Ganado/Perdido por default»
             // Penales (solo si el partido terminó empatado y se cobraron). kicks: [{player_id, scored}] en orden.
             'shootout' => $this->shootout_us !== null ? ['score_us' => $this->shootout_us, 'score_them' => $this->shootout_them, 'kicks' => $this->shootout_kicks ?? []] : null,
             'live' => $this->livePayload(),

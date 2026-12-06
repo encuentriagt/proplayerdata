@@ -708,6 +708,9 @@ class EventController extends Controller
             $rules["ratings.*.$k"] = ['nullable', 'integer', 'min:1', 'max:10'];
         }
         $data = $request->validate($rules);
+        if ($event->forfeit !== null) {
+            return ApiError::response('forfeit_match', 'Un partido por default no lleva evaluación de jugadores.', 422);
+        }
         if ($event->type !== 'match' || ! $this->matchFinished($event)) {
             return ApiError::response('not_finished', 'Se evalúa cuando el partido terminó («Fin del partido») o con el resultado publicado.', 422);
         }

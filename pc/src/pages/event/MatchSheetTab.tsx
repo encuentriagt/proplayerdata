@@ -10,6 +10,7 @@ import {
   type LineupRow, type SheetState,
 } from '../../lib/matchSheet'
 import { fmt } from '../../lib/dates'
+import { CHIP } from '../../lib/labels'
 import type { EventDetail, LiveScore, PcEvent, RosterEntry } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
@@ -21,7 +22,29 @@ export function MatchSheetTab({ event }: { event: EventDetail }) {
   const roster = useRoster(event.team_id)
   if (roster.isLoading) return <Spinner />
   if (roster.isError) return <ErrorAlert error={roster.error} />
+  if (event.forfeit) return <ForfeitSheet event={event} />
   return <Sheet event={event} roster={roster.data ?? []} sport={event.sport} />
+}
+
+/**
+ * Partido ganado o perdido por default: la ficha es nula. Sin alineación, estadísticas, minutos ni evaluación;
+ * para las estadísticas del equipo cuenta como 3–0 (o 0–3). A los padres se les avisó «por default».
+ */
+function ForfeitSheet({ event }: { event: EventDetail }) {
+  const win = event.forfeit === 'win'
+  return (
+    <section aria-labelledby="forfeit-h" className="card flex flex-col items-center gap-3 p-6 text-center">
+      <span className={`chip ${win ? CHIP.ok : CHIP.err}`}>{win ? 'Ganado por default' : 'Perdido por default'}</span>
+      <h2 id="forfeit-h" className="title text-2xl">Ficha nula</h2>
+      <p className="num text-6xl" role="img" aria-label={`Marcador ${event.score_us ?? (win ? 3 : 0)} a ${event.score_them ?? (win ? 0 : 3)}`}>
+        {event.score_us ?? (win ? 3 : 0)}–{event.score_them ?? (win ? 0 : 3)}
+      </p>
+      <p className="max-w-lg text-sm text-muted">
+        El partido se {win ? 'ganó' : 'perdió'} por default. En las estadísticas cuenta como {win ? '3–0' : '0–3'}.
+        No hay alineación, estadísticas de jugadores, minutos ni evaluación. A los padres se les avisó que se {win ? 'ganó' : 'perdió'} por default.
+      </p>
+    </section>
+  )
 }
 
 function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEntry[]; sport: EventDetail['sport'] }) {
@@ -247,11 +270,6 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       <ErrorAlert error={saveRatings.error} />
       {published && !result && (
         <Alert tone="info">El resultado ya está publicado. Cada corrección queda publicada; si cambia el marcador, se avisará a los padres.</Alert>
-      )}
-      {event.forfeit && (
-        <Alert tone="info">
-          Partido {event.forfeit === 'win' ? 'ganado' : 'perdido'} por default. Al corregir la ficha se mantiene así: el marcador debe quedar {event.forfeit === 'win' ? 'a favor' : 'en contra'} y sin penales.
-        </Alert>
       )}
 
       {/* Cronómetro: Iniciar → Pausa / Reanudar → Fin del partido. El minuto de los cambios se llena solo. */}
@@ -606,6 +624,8 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         {state.shootout.on && isTied(state) && (
           <p className="font-semibold text-ink">Penales: {shootoutUs(state)}–{state.shootout.them}</p>
         )}
+        {/* Si la API rechaza, el error se ve aquí mismo (el popup tapa el aviso de la página). */}
+        <div className="mt-2"><ErrorAlert error={save.error} /></div>
       </ConfirmDialog>
     </div>
     </ScoringLocked.Provider>

@@ -37,7 +37,14 @@ export function Alert({ tone = 'info', children, title }: { tone?: Tone; childre
 export function ErrorAlert({ error }: { error: unknown }) {
   if (!error) return null
   const msg = error instanceof ApiError ? error.message : 'Ocurrió un error. Intente de nuevo.'
-  return <Alert tone="error">{msg}</Alert>
+  // Con errores de validación se muestra además qué falló (p. ej. «Revise los datos enviados.» → el detalle del campo).
+  const details = error instanceof ApiError ? [...new Set(Object.values(error.fields ?? {}).map((m) => m?.[0]).filter((m): m is string => !!m).map(humanizeValidation))] : []
+  return (
+    <Alert tone="error">
+      {msg}
+      {details.length > 0 && <ul className="mt-1 list-disc pl-5 text-sm">{details.map((d) => <li key={d}>{d}</li>)}</ul>}
+    </Alert>
+  )
 }
 
 export function fieldError(error: unknown, field: string): string | undefined {

@@ -68,6 +68,13 @@ test('Ganar por default: aviso y se confirma deslizando; publica 3–0', async (
   expect(sheet.body).toEqual({ score_us: 3, score_them: 0, publish: true, lineup: [], actions: [], shootout: null, forfeit: 'win' })
   await expect(page.getByRole('img', { name: 'Marcador 3 a 0, ganado por default' })).toBeVisible()
   await expect(page.getByText('Ganado por default')).toBeVisible()
+  // La ficha es nula: solo el resultado (sin pasos bloqueados, sin jugadores ni botones)
+  await page.getByRole('tab', { name: /Ficha del partido/ }).click()
+  await expect(page.getByRole('heading', { name: 'Ficha nula' })).toBeVisible()
+  await expect(page.getByText('En las estadísticas cuenta como 3–0.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Jugadores' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Finalizar partido' })).toHaveCount(0)
+  await expect(page.getByText(/Solo lectura: primero llene/)).toHaveCount(0)
   // Con resultado ya no hay menú de opciones
   await expect(page.getByRole('button', { name: 'Opciones del partido' })).toHaveCount(0)
 })

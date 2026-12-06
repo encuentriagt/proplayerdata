@@ -341,6 +341,12 @@ final class EventNotifier
         $score = "{$event->score_us}-{$event->score_them}".($event->shootout_us !== null ? "p{$event->shootout_us}-{$event->shootout_them}" : '');
         $headline = $event->team->name.' '.$event->score_us.'–'.$event->score_them.($event->opponent_name ? ' '.$event->opponent_name : '')
             .($event->shootout_us !== null ? " ({$event->shootout_us}–{$event->shootout_them} en penales)" : '');
+        if ($event->forfeit) {
+            $rival = $event->opponent_name ?: 'el rival';
+            $headline = $event->forfeit === 'win'
+                ? "{$event->team->name} ganó por default {$event->score_us}–{$event->score_them} a {$rival}"
+                : "{$event->team->name} perdió por default {$event->score_us}–{$event->score_them} ante {$rival}";
+        }
         $names = SportStatType::where('sport_id', $event->team->sport_id)->pluck('name', 'code');
         $stats = PlayerEventStat::where('event_id', $event->id)->get()->keyBy('player_id');
 

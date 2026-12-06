@@ -54,6 +54,11 @@ final class MatchSheetService
                 }
             }
         }
+        // Por default: el marcador debe ir a favor (win) o en contra (loss), sin penales.
+        $forfeit = $data['forfeit'] ?? null;
+        if ($forfeit !== null && (($forfeit === 'win') !== ((int) $data['score_us'] > (int) $data['score_them']) || ! empty($data['shootout']))) {
+            $errors['forfeit'] = $forfeit === 'win' ? 'Ganado por default: el marcador debe ir a favor y sin penales.' : 'Perdido por default: el marcador debe ir en contra y sin penales.';
+        }
         // Penales: solo con empate; anotados = cobros convertidos; cobradores del equipo. null/ausente = sin penales.
         $shootout = $data['shootout'] ?? null;
         if ($shootout !== null) {
@@ -74,7 +79,7 @@ final class MatchSheetService
 
         // Una vez publicado, toda corrección se trata como publicación (si cambia el marcador, se avisa).
         $publish = (bool) ($data['publish'] ?? false) || $event->result_published_at !== null;
-        $oldScore = [$event->score_us, $event->score_them, $event->shootout_us, $event->shootout_them];
+        $oldScore = [$event->score_us, $event->score_them, $event->shootout_us, $event->shootout_them, $event->forfeit];
         $firstPublish = $publish && ! $event->result_published_at;
 
         DB::transaction(function () use ($event, $data, $lineup, $actions, $statTypes, $by, $publish, $shootout) {
@@ -129,6 +134,7 @@ final class MatchSheetService
             $locked->forceFill([
                 'score_us' => $data['score_us'],
                 'score_them' => $data['score_them'],
+                'forfeit' => $data['forfeit'] ?? null,
                 'shootout_us' => $shootout['score_us'] ?? null,
                 'shootout_them' => $shootout['score_them'] ?? null,
                 'shootout_kicks' => $shootout ? array_map(fn ($k) => ['player_id' => (int) $k['player_id'], 'scored' => (bool) $k['scored']], $shootout['kicks']) : null,
@@ -151,7 +157,7 @@ final class MatchSheetService
             'event' => $event,
             'warnings' => $warnings,
             'first_publish' => $firstPublish,
-            'score_changed' => $publish && ! $firstPublish && $oldScore !== [$event->score_us, $event->score_them, $event->shootout_us, $event->shootout_them],
+            'score_changed' => $publish && ! $firstPublish && $oldScore !== [$event->score_us, $event->score_them, $event->shootout_us, $event->shootout_them, $event->forfeit],
         ];
     }
 }

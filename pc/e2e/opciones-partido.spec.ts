@@ -66,7 +66,8 @@ test('Ganar por default: aviso y se confirma deslizando; publica 3–0', async (
   await expect(dialog).toBeHidden()
   const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!
   expect(sheet.body).toEqual({ score_us: 3, score_them: 0, publish: true, lineup: [], actions: [], shootout: null, forfeit: 'win' })
-  await expect(page.getByRole('img', { name: /3.*0/ })).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Marcador 3 a 0, ganado por default' })).toBeVisible()
+  await expect(page.getByText('Ganado por default')).toBeVisible()
   // Con resultado ya no hay menú de opciones
   await expect(page.getByRole('button', { name: 'Opciones del partido' })).toHaveCount(0)
 })
@@ -82,4 +83,5 @@ test('Perder por default: publica 0–3', async ({ page }) => {
   await expect(dialog).toBeHidden()
   const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!
   expect(sheet.body).toMatchObject({ score_us: 0, score_them: 3, publish: true, forfeit: 'loss' })
+  await expect(page.getByText('Perdido por default')).toBeVisible()
 })

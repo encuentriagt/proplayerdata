@@ -40,9 +40,13 @@ export const ATTENDANCE_ORDER: AttendanceStatus[] = ['present', 'excused', 'inju
 export function penaltiesText(e: { shootout?: { score_us: number; score_them: number } | null }): string | null {
   return e.shootout ? `${e.shootout.score_us}–${e.shootout.score_them} pen.` : null
 }
+/** «Ganado por default» / «Perdido por default» (v1.35); null si fue un partido normal. */
+export function forfeitText(e: { forfeit?: 'win' | 'loss' | null }): string | null {
+  return e.forfeit === 'win' ? 'Ganado por default' : e.forfeit === 'loss' ? 'Perdido por default' : null
+}
 /** Para lectores de pantalla: "Marcador 1 a 1, penales 4 a 3". */
-export function scoreLabel(e: { score_us: number | null; score_them: number | null; shootout?: { score_us: number; score_them: number } | null }): string {
-  return `Marcador ${e.score_us} a ${e.score_them}${e.shootout ? `, penales ${e.shootout.score_us} a ${e.shootout.score_them}` : ''}`
+export function scoreLabel(e: { score_us: number | null; score_them: number | null; shootout?: { score_us: number; score_them: number } | null; forfeit?: 'win' | 'loss' | null }): string {
+  return `Marcador ${e.score_us} a ${e.score_them}${e.shootout ? `, penales ${e.shootout.score_us} a ${e.shootout.score_them}` : ''}${'forfeit' in e && e.forfeit ? `, ${e.forfeit === 'win' ? 'ganado' : 'perdido'} por default` : ''}`
 }
 export const TEAM_GENDER = { male: 'Masculino', female: 'Femenino', mixed: 'Mixto' } as const
 export const PLAYER_GENDER = { male: 'Masculino', female: 'Femenino', other: 'Otro' } as const

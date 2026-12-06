@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CalendarX, Check, ChevronDown, FileDown, Flag, Lock, MapPin, Pencil, SlidersHorizontal, ThumbsDown, Trophy, Trash2 } from 'lucide-react'
 import { capitalize, fmt } from '../lib/dates'
-import { CHIP, EVENT_STATUS, EVENT_TYPE, EVENT_TYPE_COLOR, HOME_AWAY, eventTitle, penaltiesText, scoreLabel } from '../lib/labels'
+import { CHIP, EVENT_STATUS, EVENT_TYPE, EVENT_TYPE_COLOR, HOME_AWAY, eventTitle, forfeitText, penaltiesText, scoreLabel } from '../lib/labels'
 import { isPendingSheet } from '../components/EventCard'
 import { useOrg } from '../lib/org'
 import { useEvent, usePcMutation, useRoster } from '../lib/queries'
@@ -184,6 +184,7 @@ export function EventDetailPage() {
             <div className="text-right" role="img" aria-label={scoreLabel(e)}>
               <p className="font-display text-5xl font-extrabold italic">{e.score_us}–{e.score_them}</p>
               {e.shootout && <p className="mt-1 text-sm font-semibold text-muted">{penaltiesText(e)}</p>}
+              {e.forfeit && <p className="mt-1 text-sm font-semibold text-muted">{forfeitText(e)}</p>}
             </div>
           )}
         </div>

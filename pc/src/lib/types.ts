@@ -180,6 +180,8 @@ export interface PcEvent {
   score_them: number | null
   /** Penales (solo si el partido terminó empatado). Pendiente en la API. */
   shootout?: Shootout | null
+  /** Ganado (`win`) o perdido (`loss`) por default (v1.35); null = partido normal. */
+  forfeit?: 'win' | 'loss' | null
   result_published_at: string | null
   notes: string | null
   /** Borrador: no sale en la App ni avisa a nadie hasta publicarlo (published_at: null). */

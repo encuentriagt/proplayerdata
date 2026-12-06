@@ -29,11 +29,11 @@ test('Ficha: «Guardar borrador» y «Publicar resultado» deshabilitados hasta 
   // Con el reloj en marcha siguen deshabilitados
   const reloj = page.getByRole('region', { name: 'Reloj del partido' })
   await reloj.getByRole('button', { name: 'Iniciar partido' }).click()
-  await expect(page.getByText('Se habilitan al terminar el partido: toque «Fin del partido» para detener el reloj.')).toBeVisible()
+  await expect(page.getByText('Se habilitan al terminar el partido: toque «Finalizar partido» (abajo) para detener el reloj.')).toBeVisible()
   await expect(publicar).toBeDisabled()
 
-  // «Fin del partido» detiene el reloj y abre la publicación; al cancelar, ya se puede guardar o publicar
-  await reloj.getByRole('button', { name: 'Fin del partido' }).click()
+  // «Finalizar partido» detiene el reloj y abre la publicación; al cancelar, ya se puede guardar o publicar
+  await page.getByRole('button', { name: 'Finalizar partido' }).click()
   await expect.poll(() => api.calls.filter((c) => c.path.endsWith('/kickoff')).at(-1)?.body).toEqual({ period: 1, pause: true })
   await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click()
   await expect(reloj.getByText('En pausa')).toBeVisible()

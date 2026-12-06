@@ -92,7 +92,7 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(minutos.getByText("Titular, salió al 10'")).toBeVisible()
   await expect(minutos.getByText('Luis Pérez')).toHaveCount(0)
 
-  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Fin del partido' }).click()
+  await page.getByRole('button', { name: 'Finalizar partido' }).click()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
   // Al terminar, todos con sus minutos y la lista de jugadores completa
@@ -129,6 +129,10 @@ test('Cronómetro: Iniciar, Pausa, Reanudar y Fin del partido; el minuto de los 
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
   const reloj = page.getByRole('region', { name: 'Reloj del partido' })
   await reloj.getByRole('button', { name: 'Iniciar partido' }).click()
+  // Iniciado: «Iniciar partido» sigue a la vista pero deshabilitado; el reloj no trae «Fin del partido» (está abajo, en rojo)
+  await expect(reloj.getByRole('button', { name: 'Iniciar partido' })).toBeDisabled()
+  await expect(reloj.getByRole('button', { name: 'Fin del partido' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Finalizar partido' })).toHaveClass(/btn-danger/)
   const crono = reloj.getByRole('timer')
   await expect(crono).toHaveText('00:00')
   await expect(reloj.getByText(/tiempo ·/)).toHaveCount(0)
@@ -172,8 +176,8 @@ test('Cronómetro: Iniciar, Pausa, Reanudar y Fin del partido; el minuto de los 
   await expect(crono).toHaveText('40:00')
   await expect(reloj.getByRole('button', { name: 'Pausa' })).toHaveCount(0) // último tiempo
 
-  // «Fin del partido» en el cronómetro: confirma y publica
-  await reloj.getByRole('button', { name: 'Fin del partido' }).click()
+  // «Finalizar partido» (abajo): confirma y publica
+  await page.getByRole('button', { name: 'Finalizar partido' }).click()
   const dialog = page.getByRole('dialog', { name: '¿Finalizar el partido y publicar el resultado?' })
   await expect(dialog.getByText(/Quien sigue en la cancha suma hasta el minuto 80/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Publicar', exact: true }).click()

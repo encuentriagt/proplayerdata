@@ -117,6 +117,9 @@ abstract class CalendarEvent with _$CalendarEvent {
 
     /// null antes del primer «Notificar» o cuando ya hay resultado final.
     LiveScore? live,
+
+    /// Partido decidido por default (API v1.35): `win`, `loss` o null.
+    String? forfeit,
   }) = _CalendarEvent;
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) =>
@@ -126,6 +129,13 @@ abstract class CalendarEvent with _$CalendarEvent {
   bool get isTraining => type == 'training';
   bool get isCancelled => status == 'cancelled';
   bool get hasResult => scoreUs != null && scoreThem != null;
+
+  /// «Ganado por default» / «Perdido por default», o null.
+  String? get forfeitLabel => switch (forfeit) {
+    'win' => 'Ganado por default',
+    'loss' => 'Perdido por default',
+    _ => null,
+  };
 
   /// En juego con marcador publicado por el coach.
   bool get isLive => live != null && !hasResult;

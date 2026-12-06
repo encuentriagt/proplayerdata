@@ -170,6 +170,7 @@ class _Hero extends StatelessWidget {
       label: [
         '$when $verb $who. ${e.heading}',
         if (e.isLive) 'En vivo: ${e.live!.scoreUs} a ${e.live!.scoreThem}',
+        ?e.forfeitLabel,
       ].join('. '),
       excludeSemantics: true,
       child: InkWell(
@@ -205,7 +206,17 @@ class _Hero extends StatelessWidget {
                   ),
                 ),
               ),
-              if (e.isLive)
+              if (e.forfeitLabel != null)
+                Positioned(
+                  top: 16,
+                  right: 20,
+                  child: PillTag(
+                    e.forfeitLabel!,
+                    background: PpdColors.gold,
+                    foreground: PpdColors.ink,
+                  ),
+                )
+              else if (e.isLive)
                 const Positioned(top: 16, right: 20, child: LivePill())
               else if (start != null && !e.hasResult)
                 Positioned(top: 16, right: 20, child: _Countdown(start: start)),

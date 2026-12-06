@@ -58,6 +58,9 @@ final class MatchSheetService
         $forfeit = $data['forfeit'] ?? null;
         if ($forfeit !== null && (($forfeit === 'win') !== ((int) $data['score_us'] > (int) $data['score_them']) || ! empty($data['shootout']))) {
             $errors['forfeit'] = $forfeit === 'win' ? 'Ganado por default: el marcador debe ir a favor y sin penales.' : 'Perdido por default: el marcador debe ir en contra y sin penales.';
+        } elseif ($forfeit !== null && ($lineup->isNotEmpty() || $actions->isNotEmpty())) {
+            // Ficha nula: cuenta 3–0 / 0–3 para el equipo, pero no suma minutos ni estadísticas a los jugadores.
+            $errors['forfeit'] = 'Un partido por default no lleva alineación ni estadísticas (ficha nula).';
         }
         // Penales: solo con empate; anotados = cobros convertidos; cobradores del equipo. null/ausente = sin penales.
         $shootout = $data['shootout'] ?? null;

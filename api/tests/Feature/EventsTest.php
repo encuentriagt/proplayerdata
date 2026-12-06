@@ -387,6 +387,11 @@ class EventsTest extends TestCase
         $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", $sheet(0, 3, 'win'))->assertStatus(422);
         $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", $sheet(3, 0, 'win'))->assertOk();
         $this->as($coach)->getJson($this->base."/events/{$id}")->assertJsonPath('data.forfeit', 'win');
+        // Ficha nula: sin alineación, acciones ni evaluación.
+        $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", ['lineup' => [['player_id' => $ana->id, 'minutes_played' => 90]]] + $sheet(3, 0, 'win'))
+            ->assertStatus(422)->assertJsonPath('error.fields.forfeit.0', 'Un partido por default no lleva alineación ni estadísticas (ficha nula).');
+        $this->as($coach)->putJson($this->base."/events/{$id}/player-ratings", ['ratings' => [['player_id' => $ana->id, 'tactics' => 7]]])
+            ->assertStatus(422)->assertJsonPath('error.code', 'forfeit_match');
         $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertJsonPath('data.forfeit', 'win');
         $this->assertStringContainsString('Sub-12 ganó por default 3–0 a Liceo Norte', UserNotification::where('user_id', $papa->id)->where('kind', 'match_result')->value('body'));
         // Corregir a perdido: avisa la corrección.

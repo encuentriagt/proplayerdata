@@ -24,6 +24,16 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   // La ficha ya no tiene Titular / Suplente
   await expect(page.getByRole('group', { name: /Titular o suplente/ })).toHaveCount(0)
 
+  // Antes de concluir, la lista de jugadores muestra solo los que están en la cancha (titulares)
+  await expect(page.getByRole('checkbox', { name: 'Ana López jugó' }).first()).toBeAttached()
+  await expect(page.getByRole('checkbox', { name: 'Luis Pérez jugó' })).toHaveCount(0)
+  await expect(page.getByText('1 en la cancha')).toBeVisible()
+  // «Ver todos» muestra al resto por si hay que corregir algo
+  await page.getByRole('button', { name: 'Ver todos (2)' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Luis Pérez jugó' }).first()).toBeAttached()
+  await page.getByRole('button', { name: 'Ver solo en la cancha' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Luis Pérez jugó' })).toHaveCount(0)
+
   const cambios = page.getByRole('region', { name: /Cambios/ })
   // Sin campo de duración: sin reloj se usa la reglamentaria (2×40 = 80)
   await expect(cambios.getByLabel('Duración del partido (min)')).toHaveCount(0)
@@ -46,6 +56,9 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(cambios.getByText('Los cambios sin guardar no cuentan')).toBeVisible()
   await cambios.getByRole('button', { name: 'Guardar cambio' }).click()
   await expect(cambios.getByRole('listitem', { name: "Cambio 1: sale #9 Ana López, entra #1 Luis Pérez, minuto 10" })).toBeVisible()
+  // Con el cambio guardado: entra Luis a la lista y desaparece Ana
+  await expect(page.getByRole('checkbox', { name: 'Luis Pérez jugó' }).first()).toBeAttached()
+  await expect(page.getByRole('checkbox', { name: 'Ana López jugó' })).toHaveCount(0)
   // En vivo (v1.26): se registra en la API y se avisa a los padres de quien entra y de quien sale
   await expect(cambios.getByText("Cambio guardado. Se avisó a los padres de Luis (entró al 10') y de Ana (salió · jugó 10 minutos).")).toBeVisible()
   const post = api.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/substitutions')).at(-1)!
@@ -72,7 +85,9 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await page.getByRole('button', { name: 'Publicar resultado' }).click()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
-  // Al terminar, todos con sus minutos
+  // Al terminar, todos con sus minutos y la lista de jugadores completa
+  await expect(page.getByRole('checkbox', { name: 'Ana López jugó' }).first()).toBeAttached()
+  await expect(page.getByRole('checkbox', { name: 'Luis Pérez jugó' }).first()).toBeAttached()
   await expect(minutos.getByText("Entró al 10', hasta el final")).toBeVisible()
   await expect(minutos.getByLabel('Luis Pérez: 70 minutos')).toBeVisible()
   const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!

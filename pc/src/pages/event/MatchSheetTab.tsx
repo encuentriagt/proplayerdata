@@ -461,11 +461,14 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
           <h2 id="subs-h" className="title text-xl">Cambios <span className="text-sm font-normal normal-case not-italic text-black/50">(opcional)</span></h2>
           <div className="flex items-end gap-2">
             {/* Sin campo de duración: sale del reloj al finalizar o, sin reloj, es la reglamentaria del deporte. */}
-            <button className="btn-ghost text-sm" onClick={() => updateSubs((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: null, saved: false }] }))}>
+            <button className="btn-ghost text-sm" disabled={scoringLocked} onClick={() => updateSubs((s) => ({ ...s, subs: [...s.subs, { in_id: null, out_id: null, minute: null, saved: false }] }))}>
               <Plus className="size-4" aria-hidden /> Agregar cambio
             </button>
           </div>
         </div>
+        {scoringLocked && (
+          <p className="mb-2 text-sm text-warn-ink">Inicie el partido (botón «Iniciar partido» del reloj) para registrar cambios.</p>
+        )}
         {!starters.length && (
           <p className="mb-2 text-sm text-warn-ink">Marque los titulares en la pestaña Asistencia: son los que pueden salir en el primer cambio.</p>
         )}
@@ -556,9 +559,10 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             <h2 id="finish-h" className="title text-xl">Fin del partido</h2>
             <p className="text-sm text-muted">Publica el resultado y los minutos. Se avisa a los padres.</p>
           </div>
-          <button className="btn-primary" disabled={save.isPending || state.subs.some((x) => x.saved === false)} onClick={finish}>
+          <button className="btn-primary" disabled={save.isPending || scoringLocked || state.subs.some((x) => x.saved === false)} onClick={finish}>
             <Flag className="size-5" aria-hidden /> Finalizar partido
           </button>
+          {scoringLocked && <p className="w-full text-sm text-warn-ink">Inicie el partido (botón «Iniciar partido» del reloj) antes de finalizarlo.</p>}
           {state.subs.some((x) => x.saved === false) && <p className="w-full text-sm text-warn-ink">Guarde o quite los cambios pendientes antes de finalizar.</p>}
         </section>
       )}

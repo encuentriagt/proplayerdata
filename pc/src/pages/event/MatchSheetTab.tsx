@@ -58,6 +58,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const [subNotice, setSubNotice] = useState<string | null>(null)
   const [subFail, setSubFail] = useState<{ i: number; msg: string } | null>(null)
   const [open, setOpen] = useState<number | null>(null)
+  const [showAll, setShowAll] = useState(false)
   const touched = useRef(false)
 
   // Guardar en el navegador mientras se edita (por si se pierde la señal).
@@ -215,6 +216,12 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const updateSubs = (fn: (s: SheetState) => SheetState) => update((s) => withMinutes(fn(s)))
   const times = playTimes(state)
   const starters = players.filter((p) => state.lineup[p.id]?.played && state.lineup[p.id]?.is_starter)
+  // Mientras el partido no concluya, la lista muestra solo a los que están en la cancha:
+  // titulares y quienes entraron de cambio; el que sale desaparece (sus estadísticas se conservan).
+  // Al concluir (o publicado) se ven todos para revisar. Sin titulares marcados, se ven todos.
+  const field = onFieldAt(state, state.subs.length)
+  const fieldOnly = !concluded && field.size > 0 && !showAll
+  const listed = fieldOnly ? players.filter((p) => field.has(p.id)) : players
   const warnings = subWarnings(state)
 
   return (
@@ -286,11 +293,19 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       <section aria-labelledby="players-h" className="space-y-2">
         <div className="flex items-end justify-between">
           <h2 id="players-h" className="title text-2xl">Jugadores</h2>
-          <p className="text-sm text-muted">{playing.length} jugaron · {playing.filter((p) => row(p.id).is_starter).length} titulares</p>
+          <p className="text-sm text-muted">{fieldOnly ? `${listed.length} en la cancha` : `${playing.length} jugaron · ${playing.filter((p) => row(p.id).is_starter).length} titulares`}</p>
         </div>
+        {!concluded && field.size > 0 && field.size < players.length && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+            <span>{showAll ? 'Mostrando a todos los disponibles.' : 'Solo los que están en la cancha. Los cambios actualizan esta lista.'}</span>
+            <button className="btn-ghost min-h-9 text-sm" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? 'Ver solo en la cancha' : `Ver todos (${players.length})`}
+            </button>
+          </div>
+        )}
         {/* Celular: filas que se expanden (diseño) */}
         <ul className="space-y-2 lg:hidden">
-          {players.map((p) => {
+          {listed.map((p) => {
             const r = row(p.id)
             const expanded = open === p.id
             const summary = [
@@ -353,7 +368,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
               </tr>
             </thead>
             <tbody>
-              {players.map((p) => {
+              {listed.map((p) => {
                 const r = row(p.id)
                 return (
                   <tr key={p.id} className={`border-b border-line last:border-0 ${r.played ? '' : 'opacity-60'}`}>

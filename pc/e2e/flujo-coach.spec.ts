@@ -283,7 +283,7 @@ test('Ficha: cada gol del rival se le suma como gol en contra al portero (solo a
     const id = (await r.json()).data.id
     // Paso 2 (asistencia) antes de la ficha
     await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: false }] }) })
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: true }] }) })
     return id
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)

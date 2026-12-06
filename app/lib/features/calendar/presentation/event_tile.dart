@@ -109,9 +109,13 @@ class EventTile extends StatelessWidget {
                               : null,
                         ),
                       ),
-                      if (e.hasResult)
+                      if (e.hasResult || e.forfeitLabel != null)
                         Text(
-                          'Resultado: ${e.scoreUs} – ${e.scoreThem}',
+                          [
+                            if (e.hasResult)
+                              'Resultado: ${e.scoreUs} – ${e.scoreThem}',
+                            ?e.forfeitLabel,
+                          ].join(' · '),
                           style: text.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),

@@ -54,6 +54,7 @@ class EventDetailScreen extends ConsumerWidget {
             scoreUs: fresh.scoreUs ?? cached.scoreUs,
             scoreThem: fresh.scoreThem ?? cached.scoreThem,
             status: fresh.status,
+            forfeit: fresh.forfeit ?? cached.forfeit,
           );
     final showHero = event != null && event.isMatch && event.hasResult;
 
@@ -189,6 +190,19 @@ class _Header extends StatelessWidget {
                 them: e.scoreThem!,
                 teamName: teamName,
                 opponent: e.opponentName,
+              ),
+              if (e.forfeitLabel != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  e.forfeitLabel!,
+                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ] else if (!e.hasResult && e.forfeitLabel != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                e.forfeitLabel!,
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
             ] else if (e.isLive && !e.isCancelled) ...[
               const SizedBox(height: 12),

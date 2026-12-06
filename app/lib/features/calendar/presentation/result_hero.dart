@@ -13,6 +13,8 @@ enum MatchOutcome { won, lost, draw }
 
 /// Gana quien hizo más goles; si empataron y hubo penales, decide la tanda.
 MatchOutcome outcomeOf(CalendarEvent e, {int? shootoutUs, int? shootoutThem}) {
+  if (e.forfeit == 'win') return MatchOutcome.won;
+  if (e.forfeit == 'loss') return MatchOutcome.lost;
   final us = e.scoreUs ?? 0, them = e.scoreThem ?? 0;
   if (us != them) return us > them ? MatchOutcome.won : MatchOutcome.lost;
   if (shootoutUs != null &&
@@ -150,6 +152,16 @@ class ResultHero extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (event.forfeitLabel != null)
+                  Center(
+                    child: Text(
+                      event.forfeitLabel!,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 if (shootoutUs != null && shootoutThem != null)
                   Center(
                     child: Text(

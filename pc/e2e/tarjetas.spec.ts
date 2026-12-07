@@ -61,4 +61,11 @@ test('Tarjetas en vivo: al marcar una tarjeta se puede avisar a los padres del j
     { stat_code: 'yellow_card', player_id: 15, value: 1, minute: 25, period: 1 },
     { stat_code: 'yellow_card', player_id: 18, value: 1 },
   ]))
+
+  // Corrección sin cambiar el marcador (v1.39): solo se avisa a los padres de los jugadores con cambios
+  await page.getByRole('button', { name: 'Agregar Gol a Luis Pérez' }).first().click()
+  await page.getByRole('button', { name: 'Quitar Gol a Luis Pérez' }).first().click()
+  await page.getByRole('button', { name: 'Agregar Asistencia de gol a Luis Pérez' }).first().click()
+  await page.getByRole('button', { name: 'Enviar corrección' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Se avisará solo a los padres de los jugadores con cambios.')
 })

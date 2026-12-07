@@ -99,13 +99,16 @@ test('Ficha: al terminar el partido, evaluación de 1 a 10 por jugador (Táctica
   await ana.getByLabel('Actitud de Ana López').selectOption('10')
   await ana.getByLabel('Físico de Ana López').selectOption('7')
   await expect(page.getByRole('button', { name: 'Guardar corrección' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Guardar y publicar resultado del partido' }).click()
+  // Publicado: «Enviar corrección» se habilita al cambiar la evaluación
+  await page.getByRole('button', { name: 'Enviar corrección' }).click()
   await expect(page.getByRole('dialog')).toContainText('La evaluación del partido se publica en la App.')
-  await page.getByRole('dialog').getByRole('button', { name: 'Guardar y publicar', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Enviar corrección', exact: true }).click()
   await expect.poll(() => api.calls.find((c) => c.method === 'PUT' && c.path.endsWith('/player-ratings'))?.body).toEqual({ ratings: [
     { player_id: 15, tactics: 8, attitude: 10, speed: null, technique: null, physical: 7 },
   ] })
   // Al volver a entrar se ve lo guardado
   await page.reload()
   await expect(page.getByLabel('Actitud de Ana López')).toHaveValue('10')
+  // Todo enviado y sin cambios: «Enviar corrección» deshabilitado
+  await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeDisabled()
 })

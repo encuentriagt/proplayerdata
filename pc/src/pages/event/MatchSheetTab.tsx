@@ -158,6 +158,13 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const [ratings, setRatings] = useState<RatingsState>(initialRatings)
   useEffect(() => setRatings(initialRatings), [initialRatings])
   const ratingsDirty = ratingsOn && !sameRatings(ratings, initialRatings)
+  // Ya publicada: el botón se habilita solo si el coach cambió algo (ficha o evaluación) → «Enviar corrección».
+  // Tras guardar una ficha publicada (sin cambios locales), se toma lo que devolvió la API para comparar con eso.
+  useEffect(() => {
+    if (event.result_published_at && !touched.current) setState((s) => ({ ...serverState, duration: s.duration }))
+  }, [serverState, event.result_published_at])
+  const sheetDirty = useMemo(() => sheetKey(state) !== sheetKey(serverState), [state, serverState])
+  const dirty = sheetDirty || ratingsDirty
   const rate = (id: number, code: RatingCode, v: number | null) => { setResult(null); setRatings((m) => ({ ...m, [id]: { ...m[id], [code]: v } })) }
   const saveRatings = usePcMutation<void, unknown>({
     method: 'PUT', path: `events/${event.id}/player-ratings`, idempotent: true,
@@ -634,10 +641,13 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
               {save.isPending && !confirmPublish ? 'Guardando…' : 'Guardar borrador'}
             </button>
           )}
-          <button className="btn-primary flex-1 sm:flex-none" disabled={save.isPending || !matchOver} onClick={() => (published ? setConfirmPublish(true) : openFinish())}>
-            Guardar y publicar resultado del partido
+          <button className="btn-primary flex-1 sm:flex-none" disabled={save.isPending || !matchOver || (published && !dirty)} onClick={() => (published ? setConfirmPublish(true) : openFinish())}>
+            {published ? 'Enviar corrección' : 'Guardar y publicar resultado del partido'}
           </button>
         </div>
+        {published && !dirty && (
+          <p className="mx-auto mt-1.5 max-w-6xl text-center text-xs text-muted lg:text-right">Resultado publicado. Si cambia algo de la ficha o de la evaluación, se habilita «Enviar corrección».</p>
+        )}
         {!matchOver && (
           <p className="mx-auto mt-1.5 max-w-6xl text-center text-xs text-muted lg:text-right">
             {sport.period_minutes
@@ -647,8 +657,8 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         )}
       </div>
 
-      <ConfirmDialog open={confirmPublish} title={published ? '¿Guardar y publicar el resultado del partido?' : '¿Finalizar el partido y publicar el resultado?'}
-        confirmLabel={published ? 'Guardar y publicar' : 'Publicar'} busy={save.isPending}
+      <ConfirmDialog open={confirmPublish} title={published ? '¿Enviar la corrección?' : '¿Finalizar el partido y publicar el resultado?'}
+        confirmLabel={published ? 'Enviar corrección' : 'Publicar'} busy={save.isPending}
         onConfirm={() => save.mutate(true)} onCancel={() => setConfirmPublish(false)}>
         {published
           ? `Si cambió el marcador, se avisará a los padres.${ratingsDirty ? ' La evaluación del partido se publica en la App.' : ''}`
@@ -820,6 +830,16 @@ function canNotifyLive(e: EventDetail): boolean {
 }
 
 /** Botón «Notificar» junto al marcador: avisa a los padres de los convocados con el marcador actual. */
+/** Huella de la ficha (lo que se envía a la API, en orden estable): para saber si el coach cambió algo. */
+function sheetKey(s: SheetState): string {
+  const p = toPayload(s, true)
+  return JSON.stringify({
+    ...p,
+    lineup: [...p.lineup].sort((a, b) => a.player_id - b.player_id),
+    actions: p.actions.map((a) => JSON.stringify(a)).sort(),
+  })
+}
+
 interface PendingCard { key: string; player_id: number; card: 'yellow' | 'red'; minute: number | null; sent?: boolean }
 
 /**

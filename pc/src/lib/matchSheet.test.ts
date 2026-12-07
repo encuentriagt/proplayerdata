@@ -1,4 +1,4 @@
-import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, saveSub, subError, statLabel, setPlayMinute, clockMinute, type SheetState } from './matchSheet'
+import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, saveSub, subError, statLabel, setPlayMinute, clockMinute, expulsions, type SheetState } from './matchSheet'
 import type { EventDetail, RosterEntry, StatType } from './types'
 
 const roster: RosterEntry[] = [
@@ -201,6 +201,27 @@ describe('cambios y minutos jugados', () => {
     expect(t.get(2)!.minutes).toBe(40) // Diego sale al 40
     expect(t.get(3)!.minutes).toBe(70) // Camila entra al 10
     expect(t.get(4)!.minutes).toBe(40) // Valeria entra al 40
+  })
+
+  it('expulsión: roja o 2.ª amarilla = sale de la cancha en ese minuto, sin reemplazo', () => {
+    const card = (player_id: number, stat_code: string, minute: number | null) => ({ stat_code, player_id, value: 1, minute, period: 1 })
+    // Camila (entró al 10) ve roja al 30 → 20'. Valeria (entró al 40): amarilla al 50 y otra al 62 → 22'.
+    const s: SheetState = { ...base(), stats: [card(3, 'red_card', 30), card(4, 'yellow_card', 50), card(4, 'yellow_card', 62)] }
+    expect(expulsions(s)).toEqual(new Map([[3, 30], [4, 62]]))
+    const t = playTimes(s)
+    expect(t.get(3)).toMatchObject({ minutes: 20, expelledAt: 30 })
+    expect(t.get(4)).toMatchObject({ minutes: 22, expelledAt: 62 })
+    expect(t.get(1)!.minutes).toBe(10)
+    // Una sola amarilla no expulsa
+    expect(expulsions({ ...base(), stats: [card(3, 'yellow_card', 20)] }).size).toBe(0)
+    // El expulsado ya no está en la cancha ni puede volver a entrar
+    expect(onFieldAt(s, s.subs.length).has(3)).toBe(false)
+    expect(wentOutBefore(s, s.subs.length).has(3)).toBe(true)
+    // Roja sin minuto: expulsado, pero sin minuto no se puede calcular (sigue hasta el final)
+    const sin = { ...base(), stats: [card(3, 'red_card', null)] }
+    expect(expulsions(sin)).toEqual(new Map([[3, null]]))
+    expect(playTimes(sin).get(3)!.minutes).toBe(70)
+    expect(withMinutes(s).lineup[3].minutes_played).toBe(20)
   })
 
   it('«Sale» solo tiene a quien está en la cancha y «Entra» al resto', () => {

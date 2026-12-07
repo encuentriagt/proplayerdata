@@ -107,6 +107,34 @@ export function matchLength(sport: Pick<Sport, 'periods' | 'period_minutes'> | n
   return sport?.periods && sport.period_minutes ? sport.periods * sport.period_minutes : null
 }
 
+/**
+ * Expulsados: tarjeta roja, o segunda amarilla (= roja). Jugador → minuto de la expulsión
+ * (el primero que aplique; null si la tarjeta no tiene minuto).
+ */
+export function expulsions(s: SheetState): Map<number, number | null> {
+  const reds = new Map<number, (number | null)[]>()
+  const yellows = new Map<number, (number | null)[]>()
+  for (const t of s.stats) {
+    const into = t.stat_code === 'red_card' ? reds : t.stat_code === 'yellow_card' ? yellows : null
+    if (!into) continue
+    const list = into.get(t.player_id) ?? []
+    for (let k = 0; k < Math.max(1, t.value); k++) list.push(t.minute)
+    into.set(t.player_id, list)
+  }
+  const out = new Map<number, number | null>()
+  const firstKnown = (xs: (number | null)[]) => xs.filter((m): m is number => m !== null).sort((a, b) => a - b)[0] ?? null
+  reds.forEach((mins, id) => out.set(id, firstKnown(mins)))
+  yellows.forEach((mins, id) => {
+    if (mins.length < 2) return
+    // La segunda amarilla (por minuto; las que no tienen minuto van al final).
+    const sorted = [...mins].sort((a, b) => (a ?? Infinity) - (b ?? Infinity))
+    const second = sorted[1]
+    const prev = out.get(id)
+    out.set(id, prev === undefined ? second : prev === null ? second : second === null ? prev : Math.min(prev, second))
+  })
+  return out
+}
+
 /** Quiénes están en la cancha justo antes del cambio `index` (titulares + cambios anteriores, en orden). */
 export function onFieldAt(s: SheetState, index: number): Set<number> {
   const on = new Set(Object.entries(s.lineup).filter(([, r]) => r.played && r.is_starter).map(([id]) => Number(id)))
@@ -114,12 +142,17 @@ export function onFieldAt(s: SheetState, index: number): Set<number> {
     if (x.out_id !== null) on.delete(x.out_id)
     if (x.in_id !== null) on.add(x.in_id)
   })
+  // Ahora mismo (cambio nuevo): el expulsado ya no está en la cancha y no se le puede sacar de cambio.
+  if (index >= s.subs.length) expulsions(s).forEach((_, id) => on.delete(id))
   return on
 }
 
 /** Quiénes ya salieron antes del cambio `index` (sin cambios ilimitados no pueden volver a entrar). */
 export function wentOutBefore(s: SheetState, index: number): Set<number> {
-  return new Set(s.subs.slice(0, index).filter((x) => x.saved !== false).map((x) => x.out_id).filter((id): id is number => id !== null))
+  const out = new Set(s.subs.slice(0, index).filter((x) => x.saved !== false).map((x) => x.out_id).filter((id): id is number => id !== null))
+  // El expulsado no puede volver a entrar.
+  if (index >= s.subs.length) expulsions(s).forEach((_, id) => out.add(id))
+  return out
 }
 
 export interface PlayTime {
@@ -127,6 +160,8 @@ export interface PlayTime {
   segments: { from: number; to: number | null }[]
   /** Suma de los tramos; null si falta la duración del partido para alguno. */
   minutes: number | null
+  /** Minuto en que fue expulsado (roja o segunda amarilla); su último tramo termina ahí. */
+  expelledAt?: number
 }
 
 /**
@@ -148,6 +183,14 @@ export function playTimes(s: SheetState): Map<number, PlayTime> {
     const start = on.get(x.out_id)
     if (start !== undefined) { seg(x.out_id, start, Math.max(start, x.minute)); on.delete(x.out_id) }
     if (!on.has(x.in_id)) on.set(x.in_id, x.minute)
+  })
+  // Expulsión (roja o 2.ª amarilla con minuto): sale de la cancha en ese minuto, sin reemplazo.
+  expulsions(s).forEach((m, id) => {
+    const start = on.get(id)
+    if (m === null || start === undefined || m < start) return
+    seg(id, start, m)
+    on.delete(id)
+    out.get(id)!.expelledAt = m
   })
   on.forEach((from, id) => seg(id, from, s.duration === null ? null : Math.max(from, s.duration)))
   out.forEach((t) => {

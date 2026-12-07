@@ -305,7 +305,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       <ErrorAlert error={save.error} />
       <ErrorAlert error={saveRatings.error} />
       {published && !result && (
-        <Alert tone="info">El resultado ya está publicado. Cada corrección queda publicada; si cambia el marcador, se avisará a los padres.</Alert>
+        <Alert tone="info">El resultado ya está publicado. Cada corrección queda publicada: si cambia el marcador se avisa a todos los padres; si no, solo a los padres de los jugadores con cambios.</Alert>
       )}
 
       {/* Cronómetro: Iniciar → Pausa / Reanudar → Fin del partido. El minuto de los cambios se llena solo. */}
@@ -674,7 +674,13 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         confirmLabel={published ? 'Enviar corrección' : 'Publicar'} busy={save.isPending}
         onConfirm={() => save.mutate(true)} onCancel={() => setConfirmPublish(false)}>
         {published
-          ? `Si cambió el marcador, se avisará a los padres.${ratingsDirty ? ' La evaluación del partido se publica en la App.' : ''}`
+          ? <>
+              {/* v1.39: la API decide los avisos de la corrección */}
+              {state.score_us !== serverState.score_us || state.score_them !== serverState.score_them
+                ? 'Cambió el marcador: se avisará «Resultado corregido» a todos los padres.'
+                : sheetDirty ? 'Se avisará solo a los padres de los jugadores con cambios.' : null}
+              {ratingsDirty && <> La evaluación se publica en la App; si cambia una ya avisada, sus padres reciben «Se actualizó la evaluación».</>}
+            </>
           : `Se enviará el resultado a los padres. ¿Desea continuar?${state.duration ? ` Quien sigue en la cancha suma hasta el minuto ${state.duration}.` : ''}`}
         <p className="mt-2 font-display text-3xl font-extrabold italic text-ink">{state.score_us}–{state.score_them}</p>
         {state.shootout.on && isTied(state) && (

@@ -127,7 +127,7 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   await expect(corregir).toBeDisabled()
   await page.getByRole('button', { name: 'Sumar a Liceo Norte' }).click()
   await corregir.click()
-  await expect(page.getByText('Si cambió el marcador, se avisará a los padres.')).toBeVisible()
+  await expect(page.getByText('Cambió el marcador: se avisará «Resultado corregido» a todos los padres.')).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar corrección', exact: true }).click()
   await expect(page.getByText('Ficha corregida y publicada.')).toBeVisible()
   // La ficha usa el catálogo que trae el evento: no pide el equipo

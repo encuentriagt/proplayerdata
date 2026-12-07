@@ -316,9 +316,9 @@ class ChildEventDetail {
 ///
 /// Ejes del dueño, en este orden: Técnico, Táctico, Físico, Psicológico y
 /// Socioafectivo (`technique`, `tactics`, `physical`, `psychological`,
-/// `socio_affective`). En partidos viejos los dos últimos vienen vacíos.
-/// Mientras el servidor no cambie (trae `attitude` y `speed`, sin
-/// `psychological`), se muestran los ejes de la API v1.34.
+/// `socio_affective`; API v1.40). En partidos viejos los dos últimos vienen
+/// vacíos (o no vienen). Solo si llega `attitude` o `speed` (API v1.34) se
+/// muestran los ejes viejos.
 class MatchRating {
   const MatchRating(this.axes);
 
@@ -350,9 +350,7 @@ class MatchRating {
           ('${a['name'] ?? a['code'] ?? ''}', n(a['value'])),
       ]);
     }
-    final isNew =
-        json.containsKey('psychological') ||
-        json.containsKey('socio_affective');
+    final isNew = !json.containsKey('attitude') && !json.containsKey('speed');
     return MatchRating([
       for (final (code, name) in isNew ? _axes : _legacy) (name, n(json[code])),
     ]);

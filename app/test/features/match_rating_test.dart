@@ -44,5 +44,11 @@ void main() {
       }).axes.last,
       ('Socioafectivo', null),
     );
+    // Si los vacíos no vienen, igual son los 5 ejes nuevos.
+    expect(
+      MatchRating.fromJson({'technique': 7, 'tactics': 8}).axes
+          .map((a) => a.$1),
+      ['Técnico', 'Táctico', 'Físico', 'Psicológico', 'Socioafectivo'],
+    );
   });
 }

@@ -69,3 +69,44 @@ test('Tarjetas en vivo: al marcar una tarjeta se puede avisar a los padres del j
   await page.getByRole('button', { name: 'Enviar corrección' }).click()
   await expect(page.getByRole('dialog')).toContainText('Se avisará solo a los padres de los jugadores con cambios.')
 })
+
+test('Expulsión: la 2.ª amarilla (= roja) saca al jugador de la cancha y cuenta sus minutos hasta ahí', async ({ page }) => {
+  mockApi(page)
+  await page.goto('/colegio-demo/login')
+  await page.getByLabel('Correo electrónico').fill('coach@demo.gt')
+  await page.getByLabel('Contraseña', { exact: true }).fill('Secreta12345')
+  await page.getByRole('button', { name: 'Ingresar' }).click()
+  await expect(page.getByRole('heading', { name: /Hola/ })).toBeVisible()
+  const id = await page.evaluate(async () => {
+    const d = new Date(Date.now() - 6 * 3600e3 - 864e5).toISOString().slice(0, 10)
+    const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ team_id: 1, type: 'match', starts_at: `${d} 10:00`, opponent_name: 'Liceo Norte', publish: true,
+        callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
+    const id = (await r.json()).data.id
+    await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: true }] }) })
+    await fetch(`/api/__test/clock/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periods: [{ period: 1, started_at: new Date(Date.now() - (22 * 60 + 40) * 1000).toISOString(), paused_at: null }] }) })
+    return id
+  })
+  await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
+  await page.getByRole('button', { name: 'Agregar Amarilla a Ana López' }).first().click()
+  // Una amarilla: sigue en la cancha
+  await expect(page.getByRole('checkbox', { name: 'Ana López jugó' }).first()).toBeAttached()
+  await page.getByRole('button', { name: 'Agregar Amarilla a Ana López' }).first().click()
+
+  // Segunda amarilla al 23': expulsada → sale de la lista en la cancha y aparece en «Minutos jugados»
+  await expect(page.getByRole('checkbox', { name: 'Ana López jugó' })).toHaveCount(0)
+  const minutos = page.getByRole('region', { name: 'Minutos jugados' })
+  await expect(minutos.getByText("Titular, expulsado al 23'")).toBeVisible()
+  await expect(minutos.getByLabel('Ana López: 23 minutos')).toBeVisible()
+
+  // Corregir el minuto de la 2.ª amarilla recalcula sus minutos
+  await page.getByRole('spinbutton', { name: 'Minuto: Amarilla de Ana López' }).last().fill('30')
+  await expect(minutos.getByLabel('Ana López: 30 minutos')).toBeVisible()
+
+  // Si fue un error: «Ver todos» y quitar la 2.ª amarilla → vuelve a la cancha
+  await page.getByRole('button', { name: /^Ver todos/ }).click()
+  await page.getByRole('button', { name: 'Quitar Amarilla a Ana López' }).first().click()
+  await expect(minutos.getByText(/expulsado/)).toHaveCount(0)
+})

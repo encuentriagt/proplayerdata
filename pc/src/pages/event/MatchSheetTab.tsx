@@ -6,7 +6,7 @@ import { useOrg } from '../../lib/org'
 import { usePcMutation, useRoster } from '../../lib/queries'
 import { ApiError } from '../../lib/api'
 import {
-  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, clockSeconds, mmss, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, statLabel, rivalScore, saveDraft, setPlayMinute, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
+  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, expulsions, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, clockSeconds, mmss, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, statLabel, rivalScore, saveDraft, setPlayMinute, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
   type LineupRow, type SheetState,
 } from '../../lib/matchSheet'
 import { fmt } from '../../lib/dates'
@@ -130,7 +130,9 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   // «Notificar» solo con el partido iniciado: reloj en marcha (o, en deportes sin reloj, ya pasó la hora de inicio).
   // Partido concluido para «Minutos jugados»: resultado publicado, «Fin del partido» o reloj detenido en el último tiempo.
   const concluded = published || ended || clockStopped
-  const wentOut = new Set(savedSubs(state).map((x) => x.out_id).filter((id): id is number => id !== null))
+  // Salieron de la cancha: por cambio o expulsados (roja o 2.ª amarilla). Salen en «Minutos jugados» durante el partido.
+  const expelled = expulsions(state)
+  const wentOut = new Set([...savedSubs(state).map((x) => x.out_id).filter((id): id is number => id !== null), ...expelled.keys()])
   const matchStarted = clockUsed || (!sport.period_minutes && !!event.starts_at && Date.now() >= Date.parse(event.starts_at))
   // Marcador y estadísticas: solo con el partido iniciado (o ya terminado/publicado, para corregir).
   const scoringLocked = !(published || ended || matchStarted)
@@ -254,13 +256,14 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       // El aviso lleva el mismo minuto que la jugada (coincide con «Minuto a minuto» de la App).
       setPendingCards((c) => [...c, { key: `${id}-${code}-${Date.now()}`, player_id: id, card, minute: at.minute }])
     }
-    update((s) => tapPlus(s, id, code, allStatTypes, at))
+    // Tarjetas: una roja o la 2.ª amarilla es expulsión → recalcula los minutos (sale en ese minuto).
+    update((s) => (card ? withMinutes(tapPlus(s, id, code, allStatTypes, at)) : tapPlus(s, id, code, allStatTypes, at)))
   }
   const minus = (id: number, code: string) => {
     // Si se quita la tarjeta, se quita también su aviso pendiente (el más reciente de ese jugador y color).
     const card = CARD_COLOR[code]
     if (card) setPendingCards((c) => { let i = c.length - 1; while (i >= 0 && !(c[i].player_id === id && c[i].card === card && !c[i].sent)) i--; return i < 0 ? c : c.filter((_, j) => j !== i) })
-    update((s) => tapMinus(s, id, code, allStatTypes))
+    update((s) => (card ? withMinutes(tapMinus(s, id, code, allStatTypes)) : tapMinus(s, id, code, allStatTypes)))
   }
   const playing = players.filter((p) => state.lineup[p.id]?.played)
 
@@ -282,7 +285,11 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const field = onFieldAt(state, state.subs.length)
   const fieldOnly = !concluded && field.size > 0 && !showAll
   const listed = fieldOnly ? players.filter((p) => field.has(p.id)) : players
-  const warnings = subWarnings(state)
+  const warnings = [
+    ...subWarnings(state),
+    ...[...expelled].filter(([, m]) => m === null).map(([id]) =>
+      `${rosterById.get(id)?.full_name ?? 'Un jugador'} fue expulsado, pero la tarjeta no tiene minuto: póngalo en «Minuto a minuto» para calcular sus minutos.`),
+  ]
 
   return (
     <ScoringLocked.Provider value={scoringLocked}>
@@ -530,7 +537,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       {/* Minuto a minuto: cada jugada con su minuto (del cronómetro); se puede corregir o dejar vacío. */}
       {state.stats.length > 0 && (
         <PlaysList stats={state.stats} statTypes={allStatTypes} rosterById={rosterById}
-          onMinute={(i, m) => update((s) => setPlayMinute(s, i, m))} />
+          onMinute={(i, m) => update((s) => (CARD_COLOR[s.stats[i]?.stat_code] ? withMinutes(setPlayMinute(s, i, m)) : setPlayMinute(s, i, m)))} />
       )}
 
       {/* Cambios: «Sale» solo quien está en la cancha; «Entra», el resto. Los minutos se calculan solos. */}
@@ -623,7 +630,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
       {/* Minutos jugados: resumen para el coach (se guardan con la ficha y la App se los muestra a los padres) */}
       {/* Minutos jugados: no sale hasta que haya cambios o termine el partido. Durante el partido, solo los que salieron;
           al terminar, todos. */}
-      {(concluded || savedSubs(state).length > 0) && (
+      {(concluded || savedSubs(state).length > 0 || [...expelled.values()].some((m) => m !== null)) && (
         <MinutesSummary
           players={players.filter((p) => (times.has(p.id) || state.lineup[p.id]?.minutes_manual) && (concluded || wentOut.has(p.id)))}
           lineup={state.lineup} times={times} duration={state.duration} finished={published} hasSubs={savedSubs(state).length > 0}
@@ -793,8 +800,10 @@ function MinutesSummary({ players, lineup, times, duration, finished, hasSubs, r
     const t = times.get(p.id)
     const segs = t?.segments ?? []
     const last = segs.at(-1)
-    const onField = !!last && (last.to === null || (duration !== null && last.to >= duration))
-    const detail = segs.map((g) => {
+    const onField = !!last && t?.expelledAt === undefined && (last.to === null || (duration !== null && last.to >= duration))
+    const detail = segs.map((g, k) => {
+      // Expulsado (roja o 2.ª amarilla): su último tramo termina en la expulsión.
+      if (k === segs.length - 1 && t?.expelledAt !== undefined) return `${g.from === 0 ? 'Titular' : `Entró al ${g.from}'`}, expulsado al ${t.expelledAt}'`
       const end = g.to === null || (duration !== null && g.to >= duration)
       if (g.from === 0 && end) return finished ? 'Jugó todo el partido' : 'Titular · en la cancha'
       const start = g.from === 0 ? 'Titular' : `Entró al ${g.from}'`

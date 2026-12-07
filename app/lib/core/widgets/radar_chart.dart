@@ -53,8 +53,12 @@ class _RadarPainter extends CustomPainter {
     final n = values.length;
     if (n < 3) return;
     final center = size.center(Offset.zero);
-    // Espacio para los nombres alrededor.
-    final radius = size.shortestSide / 2 - 44;
+    // Espacio para los nombres alrededor: más si alguno es largo
+    // («SOCIOAFECTIVO»), para que no se salga por los lados.
+    final widest = values
+        .map((v) => _name(v.$1).width)
+        .fold<double>(0, math.max);
+    final radius = size.shortestSide / 2 - math.max(44, widest / 2 + 24);
     Offset at(int i, double r) {
       final a = -math.pi / 2 + 2 * math.pi * i / n;
       return center + Offset(math.cos(a), math.sin(a)) * r;
@@ -120,23 +124,27 @@ class _RadarPainter extends CustomPainter {
                 color: color,
               ),
             ),
-            TextSpan(
-              text: values[i].$1.toUpperCase(),
-              style: const TextStyle(
-                fontFamily: 'Saira',
-                fontWeight: FontWeight.w600,
-                fontSize: 10.5,
-                letterSpacing: 1.2,
-                color: PpdColors.muted,
-              ),
-            ),
+            TextSpan(text: values[i].$1.toUpperCase(), style: _nameStyle),
           ],
         ),
-      )..layout(maxWidth: 90);
+      )..layout(maxWidth: 130);
       final p = at(i, radius + 26);
       tp.paint(canvas, p - Offset(tp.width / 2, tp.height / 2));
     }
   }
+
+  static const _nameStyle = TextStyle(
+    fontFamily: 'Saira',
+    fontWeight: FontWeight.w600,
+    fontSize: 10.5,
+    letterSpacing: .8,
+    color: PpdColors.muted,
+  );
+
+  static TextPainter _name(String text) => TextPainter(
+    textDirection: TextDirection.ltr,
+    text: TextSpan(text: text.toUpperCase(), style: _nameStyle),
+  )..layout(maxWidth: 130);
 
   @override
   bool shouldRepaint(_RadarPainter old) =>

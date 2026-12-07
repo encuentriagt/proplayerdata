@@ -312,40 +312,50 @@ class ChildEventDetail {
   }
 }
 
-/// Evaluación del partido (API v1.34): cada eje de 1 a 10, o null.
+/// Evaluación del partido: cada eje de 1 a 10, o null.
+///
+/// Ejes del dueño, en este orden: Técnico, Táctico, Físico, Psicológico y
+/// Socioafectivo (`technique`, `tactics`, `physical`, `psychological`,
+/// `socio_affective`). En partidos viejos los dos últimos vienen vacíos.
+/// Mientras el servidor no cambie (trae `attitude` y `speed`, sin
+/// `psychological`), se muestran los ejes de la API v1.34.
 class MatchRating {
-  const MatchRating({
-    this.tactics,
-    this.attitude,
-    this.speed,
-    this.technique,
-    this.physical,
-  });
+  const MatchRating(this.axes);
 
-  final int? tactics;
-  final int? attitude;
-  final int? speed;
-  final int? technique;
-  final int? physical;
+  /// (nombre, valor 1–10 o null) en el orden en que se dibujan.
+  final List<(String, int?)> axes;
 
-  /// Los cinco ejes en el orden de la maqueta.
-  List<(String, int?)> get axes => [
-    ('Táctica', tactics),
-    ('Actitud', attitude),
-    ('Velocidad', speed),
-    ('Técnica', technique),
-    ('Físico', physical),
+  static const _axes = [
+    ('technique', 'Técnico'),
+    ('tactics', 'Táctico'),
+    ('physical', 'Físico'),
+    ('psychological', 'Psicológico'),
+    ('socio_affective', 'Socioafectivo'),
+  ];
+
+  static const _legacy = [
+    ('tactics', 'Táctica'),
+    ('attitude', 'Actitud'),
+    ('speed', 'Velocidad'),
+    ('technique', 'Técnica'),
+    ('physical', 'Físico'),
   ];
 
   factory MatchRating.fromJson(Map<String, dynamic> json) {
     int? n(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
-    return MatchRating(
-      tactics: n(json['tactics']),
-      attitude: n(json['attitude']),
-      speed: n(json['speed']),
-      technique: n(json['technique']),
-      physical: n(json['physical']),
-    );
+    final list = json['axes'];
+    if (list is List) {
+      return MatchRating([
+        for (final a in list.whereType<Map>())
+          ('${a['name'] ?? a['code'] ?? ''}', n(a['value'])),
+      ]);
+    }
+    final isNew =
+        json.containsKey('psychological') ||
+        json.containsKey('socio_affective');
+    return MatchRating([
+      for (final (code, name) in isNew ? _axes : _legacy) (name, n(json[code])),
+    ]);
   }
 }
 

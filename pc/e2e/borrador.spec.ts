@@ -198,15 +198,18 @@ test('Asistencia: A · NA · L · NJ · LT; al elegir queda un solo botón con e
     { player_id: 15, status: 'injured' }, { player_id: 18, status: 'absent' },
   ])
 
-  // Quitar una marca ya guardada: se envía status null para borrar ese registro
+  // Quitar una marca ya guardada: en partidos no se puede guardar con un convocado sin asistencia
   await page.getByRole('group', { name: 'Asistencia de Luis Pérez' }).getByRole('button', { name: /No justificado \(tocar para quitar\)/ }).click()
-  // Ya se avisó: el botón pasa a «Enviar rectificación» y solo se avisa a quien cambió
+  await expect(page.getByRole('button', { name: 'Enviar rectificación' })).toBeDisabled()
+  await expect(page.getByText('Se habilita cuando todos los convocados tengan asistencia y quien llegó tenga Titular o Suplente.')).toBeVisible()
+  // Cambiarla sí: ya se avisó, el botón pasa a «Enviar rectificación» y solo se avisa a quien cambió
+  await page.getByRole('group', { name: 'Asistencia de Luis Pérez' }).getByRole('button', { name: 'No asiste', exact: true }).click()
   await page.getByRole('button', { name: 'Enviar rectificación' }).click()
-  await expect(page.getByRole('dialog', { name: '¿Enviar la rectificación?' }).getByText(/Solo se avisará a los padres de quien cambió: Luis \(sin marca\)/)).toBeVisible()
+  await expect(page.getByRole('dialog', { name: '¿Enviar la rectificación?' }).getByText(/Solo se avisará a los padres de quien cambió: Luis/)).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
   await expect(page.getByText('Rectificación enviada solo a los padres de Luis.')).toBeVisible()
   expect(api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/attendance')).at(-1)?.body.records).toEqual([
-    { player_id: 15, status: 'injured' }, { player_id: 18, status: null },
+    { player_id: 15, status: 'injured' }, { player_id: 18, status: 'excused' },
   ])
 })
 
@@ -402,12 +405,16 @@ test('Asistencia: Llegó tarde (LT) se guarda como late y se cuenta aparte', asy
   await expect(page.getByText('1 Llegó tarde')).toBeVisible()
   await expect(page.getByText('1 Asiste')).toBeVisible()
   await expect(page.getByText('LT = llegó tarde')).toBeVisible()
+  // Quien llegó necesita Titular o Suplente antes de guardar
+  await expect(page.getByRole('button', { name: 'Guardar y publicar asistencia' })).toBeDisabled()
+  await page.getByRole('group', { name: 'Titular o suplente: Ana López' }).getByRole('button', { name: 'Suplente' }).click()
+  await page.getByRole('group', { name: 'Titular o suplente: Luis Pérez' }).getByRole('button', { name: 'Titular' }).click()
 
   await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
   await expect(page.getByText(/^Asistencia guardada y publicada\. Se avisó a los padres/)).toBeVisible()
   expect(api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/attendance')).at(-1)?.body.records).toEqual([
-    { player_id: 15, status: 'late' }, { player_id: 18, status: 'present' },
+    { player_id: 15, status: 'late', is_starter: false }, { player_id: 18, status: 'present', is_starter: true },
   ])
 
   // Al volver a entrar, el registro guardado sigue como Llegó tarde

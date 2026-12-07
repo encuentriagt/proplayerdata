@@ -63,7 +63,7 @@ test('Asistencia: avisa a quién le falta Titular o Suplente; al guardarlo se de
   await page.goto(`/colegio-demo/eventos/${id}?tab=asistencia`)
   await expect(page.getByRole('tab', { name: 'Paso 3: Ficha del partido (bloqueado)' })).toBeVisible()
   await expect(page.getByText(/falta elegir Titular o Suplente de quien llegó/)).toBeVisible()
-  await expect(page.getByRole('status').filter({ hasText: 'Para habilitar la ficha' })).not.toContainText('Luis Pérez')
+  await expect(page.getByRole('status').filter({ hasText: 'Para guardar la asistencia' })).not.toContainText('Luis Pérez')
 
   await page.getByRole('group', { name: 'Titular o suplente: Luis Pérez' }).getByRole('button', { name: 'Suplente' }).click()
   await expect(page.getByText(/elegir Titular o Suplente de quien llegó/)).toHaveCount(0)

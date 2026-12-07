@@ -110,11 +110,10 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
 
       {pendingForSheet && (
         <Alert tone="warning">
-          Para habilitar la ficha del partido (paso 3) falta
+          Para guardar la asistencia falta
           {unmarked.length > 0 && ' marcar la asistencia de todos los convocados'}
           {unmarked.length > 0 && noRole.length > 0 && ' y'}
           {noRole.length > 0 && ' elegir Titular o Suplente de quien llegó (resaltado abajo)'}.
-          {' '}Luego guarde la asistencia.
         </Alert>
       )}
 
@@ -170,10 +169,13 @@ export function AttendanceTab({ event }: { event: EventDetail }) {
       <p className="text-xs text-muted">A = asiste · NA = no asiste (con aviso) · L = lesión · NJ = no justificado · LT = llegó tarde</p>
 
       <div className="sticky bottom-0 -mx-4 bg-paper/95 px-4 py-3 backdrop-blur">
-        <button className="btn-primary min-h-12 w-full sm:w-auto" disabled={!dirty || save.isPending || !hasChanges} onClick={() => (event.is_draft ? save.mutate() : (save.reset(), setConfirm(true)))}>
+        {/* Partidos: no se avanza sin la asistencia de todos y Titular/Suplente de quien llegó (pedido del dueño). */}
+        <button className="btn-primary min-h-12 w-full sm:w-auto" disabled={!dirty || save.isPending || !hasChanges || pendingForSheet} onClick={() => (event.is_draft ? save.mutate() : (save.reset(), setConfirm(true)))}>
           {save.isPending ? 'Enviando…' : rectifies && dirty ? 'Enviar rectificación' : 'Guardar y publicar asistencia'}
         </button>
-        {missing > 0 && <p className="mt-1 text-xs text-black/60">Faltan {missing} por marcar (se guardan solo los marcados).</p>}
+        {pendingForSheet
+          ? <p className="mt-1 text-xs text-warn-ink">Se habilita cuando todos los convocados tengan asistencia y quien llegó tenga Titular o Suplente.</p>
+          : missing > 0 && <p className="mt-1 text-xs text-black/60">Faltan {missing} por marcar (se guardan solo los marcados).</p>}
       </div>
 
       <ConfirmDialog open={confirm} title={rectifies ? '¿Enviar la rectificación?' : '¿Enviar la asistencia?'} confirmLabel="Enviar" busy={save.isPending}

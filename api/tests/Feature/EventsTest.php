@@ -418,6 +418,34 @@ class EventsTest extends TestCase
         $this->assertSame('yellow', $n[0]->data['card']);
     }
 
+    public function test_duracion_real_del_partido(): void
+    {
+        ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();
+        \App\Models\GuardianPlayer::create(['user_id' => $papa->id, 'player_id' => $beto->id, 'verified_at' => now()]);
+        $id = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->addMinutes(5)->toDateTimeString(),
+            'opponent_name' => 'Liceo Norte', 'publish' => true, 'callups' => [['player_id' => $ana->id], ['player_id' => $beto->id]]])->json('data.id');
+        $url = $this->base."/events/{$id}";
+        // Reloj: 1er tiempo 22:40, 2do 22:40 → 45:20 → 45'.
+        $this->travelTo(now()->addHour());
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 1]);
+        $this->travel(22 * 60 + 40)->seconds();
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 1, 'pause' => true]);
+        $this->travel(5)->minutes();
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 2]);
+        $this->travel(22 * 60 + 40)->seconds();
+        $this->as($coach)->postJson("$url/kickoff", ['period' => 2, 'pause' => true]);
+        $this->as($coach)->putJson("$url/match-sheet", ['score_us' => 1, 'score_them' => 0, 'publish' => true, 'actions' => [],
+            'lineup' => [['player_id' => $ana->id, 'is_starter' => true, 'minutes_played' => 45], ['player_id' => $beto->id, 'is_starter' => false, 'minutes_played' => 20]]])->assertOk();
+        $this->as($coach)->getJson($url)->assertJsonPath('data.duration_minutes', 45);
+        $body = UserNotification::where('user_id', $papa->id)->where('kind', 'match_result')->pluck('body')->implode(' | ');
+        $this->assertStringContainsString("Ana jugó todo el partido (45').", $body);
+        $this->assertStringContainsString('Beto jugó 20 minutos.', $body);
+        // La PC puede mandar la duración.
+        $this->as($coach)->putJson("$url/match-sheet", ['score_us' => 1, 'score_them' => 0, 'duration_minutes' => 50, 'actions' => [],
+            'lineup' => [['player_id' => $ana->id, 'is_starter' => true, 'minutes_played' => 45]]])->assertOk();
+        $this->as($coach)->getJson($url)->assertJsonPath('data.duration_minutes', 50);
+    }
+
     public function test_asistencia_lesion_quitar_y_avisos(): void
     {
         ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();

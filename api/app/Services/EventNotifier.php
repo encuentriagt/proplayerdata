@@ -383,7 +383,8 @@ final class EventNotifier
                         $parts[] = $n.' '.mb_strtolower($names[$code]);
                     }
                 }
-                $full = $event->team->sport->periods && $event->team->sport->period_minutes ? $event->team->sport->periods * $event->team->sport->period_minutes : null;
+                // Duración real (cronómetro / ficha); si no hay, la reglamentaria.
+                $full = $event->duration_minutes ?: ($event->team->sport->periods && $event->team->sport->period_minutes ? $event->team->sport->periods * $event->team->sport->period_minutes : null);
                 if ($parts) {
                     $line .= ' '.$player->first_name.': '.implode(', ', $parts).'.';
                 }

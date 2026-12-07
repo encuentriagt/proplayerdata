@@ -291,11 +291,11 @@ void main() {
             },
           ],
           'rating': {
-            'tactics': 8,
-            'attitude': 9,
-            'speed': 7,
-            'technique': 6,
+            'technique': 8,
+            'tactics': 9,
             'physical': null,
+            'psychological': 7,
+            'socio_affective': 6,
           },
         },
       ),
@@ -325,14 +325,19 @@ void main() {
     expect(minute < noMinute, isTrue);
 
     await tester.scrollUntilVisible(
-      find.text('Físico —'),
+      find.text('Socioafectivo 6/10'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Evaluación del partido'), findsOneWidget);
-    expect(find.text('Táctica 8/10'), findsOneWidget);
+    expect(find.text('Técnico 8/10'), findsOneWidget);
+    expect(find.text('Físico —'), findsOneWidget);
     expect(
-      find.bySemanticsLabel(RegExp('Evaluación del partido: Táctica 8')),
+      find.bySemanticsLabel(
+        RegExp(
+          'Evaluación del partido: Técnico 8, Táctico 9, Físico sin valor',
+        ),
+      ),
       findsOneWidget,
     );
   });

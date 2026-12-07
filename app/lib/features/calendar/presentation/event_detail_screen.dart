@@ -587,7 +587,7 @@ class _MatchRating extends StatelessWidget {
             values: rating.axes,
             color: color,
             max: 10,
-            size: 260,
+            size: 300,
             title: 'Evaluación del partido',
           ),
         ),

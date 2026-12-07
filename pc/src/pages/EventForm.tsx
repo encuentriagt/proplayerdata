@@ -276,6 +276,12 @@ export function EventFormPage() {
                 <p className="mt-2 text-sm text-black/60">El equipo no tiene jugadores activos.</p>
               ) : (
                 <>
+                  {/* Al crear o editar el evento sí se puede convocar a todos de una vez (pedido del dueño);
+                      en la pestaña Convocatoria se convoca jugador por jugador. */}
+                  <div className="mt-2">
+                    <button type="button" className="btn-ghost min-h-9 text-sm" disabled={called.length === activePlayers.length}
+                      onClick={() => setCalled(activePlayers.map((p) => p.id))}>Convocar a todos</button>
+                  </div>
                   <ul className="mt-1 max-h-80 divide-y divide-black/5 overflow-y-auto">
                     {activePlayers.map((p) => (
                       <li key={p.id}>

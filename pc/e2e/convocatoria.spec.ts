@@ -31,6 +31,24 @@ test('Crear partido: sin marcar = No convocado y se envía toda la plantilla', a
   await expect(page.getByRole('button', { name: 'Reserva' })).toHaveCount(0)
 })
 
+test('Crear partido: «Convocar a todos» sí está en el formulario (no en la pestaña Convocatoria)', async ({ page }) => {
+  const api = mockApi(page)
+  await entrar(page)
+  await page.goto('/colegio-demo/eventos/nuevo?tipo=match')
+  await fechaHora(page, new Date(Date.now() - 6 * 3600e3 + 864e5).toISOString().slice(0, 10), '10:00')
+  await page.getByLabel('Rival').fill('Liceo Norte')
+  await page.getByRole('button', { name: 'Convocar jugadores' }).click()
+  await page.getByRole('button', { name: 'Convocar a todos' }).click()
+  await expect(page.getByRole('heading', { name: /Convocatoria · 2 de 2 · 0 no convocados/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Convocar a todos' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Crear partido y publicar' }).click()
+  await expect(page.getByRole('heading', { name: 'Sub-15 Masculino vs Liceo Norte' })).toBeVisible()
+  const post = api.calls.find((c) => c.method === 'POST' && c.path.endsWith('/events'))!
+  expect(post.body.callups).toEqual([{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }])
+  await page.getByRole('tab', { name: 'Convocatoria' }).click()
+  await expect(page.getByRole('button', { name: 'Convocar a todos' })).toHaveCount(0)
+})
+
 test('Convocatoria de un partido publicado: cambiar de lado es una rectificación y se avisa', async ({ page }) => {
   const api = mockApi(page)
   await entrar(page)

@@ -343,7 +343,7 @@ class EventsTest extends TestCase
         $url = $this->base."/events/{$id}";
         $this->as($coach)->putJson("$url/attendance", ['records' => [['player_id' => $ana->id, 'status' => 'present', 'is_starter' => true], ['player_id' => $beto->id, 'status' => 'present', 'is_starter' => false]]])->assertOk();
         $this->as($coach)->getJson($url)->assertJsonPath('data.player_ratings', []);
-        $r = ['player_id' => $ana->id, 'tactics' => 8, 'attitude' => 9, 'speed' => 7, 'technique' => 8, 'physical' => null];
+        $r = ['player_id' => $ana->id, 'technique' => 8, 'tactics' => 8, 'physical' => null, 'psychological' => 9, 'socio_affective' => 7];
 
         // Antes de terminar → not_finished.
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [$r]])->assertStatus(422)->assertJsonPath('error.code', 'not_finished');
@@ -352,6 +352,7 @@ class EventsTest extends TestCase
         $this->as($coach)->postJson("$url/kickoff", ['period' => 2, 'pause' => true])->assertOk(); // «Fin del partido» (fútbol: 2 tiempos)
 
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['tactics' => 11] + $r]])->assertStatus(422);
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['attitude' => 5] + $r]])->assertStatus(422); // criterio anterior
         $this->as($otroCoach)->putJson("$url/player-ratings", ['ratings' => [$r]])->assertForbidden();
         // Ficha guardada: Beto con 0 minutos no jugó.
         $this->as($coach)->putJson("$url/match-sheet", ['score_us' => 1, 'score_them' => 0,
@@ -372,7 +373,7 @@ class EventsTest extends TestCase
         $n = UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->get();
         $this->assertSame(['Ana ya tiene su evaluación del partido vs Liceo Norte', 'Se actualizó la evaluación de Ana del partido vs Liceo Norte'], $n->pluck('title')->all());
         $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertOk()
-            ->assertJsonPath('data.rating', ['tactics' => 8, 'attitude' => 9, 'speed' => 7, 'technique' => 8, 'physical' => 7]);
+            ->assertJsonPath('data.rating', ['technique' => 8, 'tactics' => 8, 'physical' => 7, 'psychological' => 9, 'socio_affective' => 7]);
         // Guardar la misma evaluación no avisa de nuevo.
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['physical' => 7] + $r]])->assertOk();
         $this->assertSame(2, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());

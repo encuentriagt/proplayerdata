@@ -276,10 +276,6 @@ export function EventFormPage() {
                 <p className="mt-2 text-sm text-black/60">El equipo no tiene jugadores activos.</p>
               ) : (
                 <>
-                  <div className="mt-2 flex gap-2">
-                    <button type="button" className="btn-ghost min-h-9 text-sm" onClick={() => setCalled(activePlayers.map((p) => p.id))}>Convocar a todos</button>
-                    <button type="button" className="btn-ghost min-h-9 text-sm" onClick={() => setCalled([])}>Quitar todos</button>
-                  </div>
                   <ul className="mt-1 max-h-80 divide-y divide-black/5 overflow-y-auto">
                     {activePlayers.map((p) => (
                       <li key={p.id}>

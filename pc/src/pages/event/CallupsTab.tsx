@@ -60,7 +60,6 @@ export function CallupsTab({ event }: { event: EventDetail }) {
   const called = active.filter((p) => sel[p.id] === 'called').length
   const notCalled = active.length - called
 
-  const setAll = (c: CallupStatus) => { setResult(null); setSel(Object.fromEntries(active.map((p) => [p.id, c]))) }
   const pick = (id: number, c: CallupStatus) => { setResult(null); setSel((s) => ({ ...s, [id]: c })) }
   // Se confirma antes de enviar una rectificación (cambio de un lado al otro en un partido publicado y por jugarse).
   const willNotify = rectifies && dirty
@@ -72,15 +71,8 @@ export function CallupsTab({ event }: { event: EventDetail }) {
       {result && <Alert tone="success">{savedMessage(result, published)}</Alert>}
       <ErrorAlert error={save.error} />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-black/70"><strong>{called}</strong> convocados · <strong>{notCalled}</strong> no convocados</p>
-        {!closed && (
-          <div className="flex gap-2">
-            <button className="btn-ghost text-sm" onClick={() => setAll('called')}>Convocar a todos</button>
-            <button className="btn-ghost text-sm" onClick={() => setAll('not_called')}>Ninguno convocado</button>
-          </div>
-        )}
-      </div>
+      {/* Sin «Convocar a todos» ni «Ninguno convocado» (pedido del dueño): se convoca jugador por jugador. */}
+      <p className="text-sm text-black/70"><strong>{called}</strong> convocados · <strong>{notCalled}</strong> no convocados</p>
 
       <ul className="card divide-y divide-black/5">
         {active.map((p) => {

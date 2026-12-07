@@ -109,7 +109,8 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   expect(sheet.headers['idempotency-key']).toBeTruthy()
   expect(sheet.body).toMatchObject({
     score_us: 2, score_them: 1, publish: true,
-    lineup: [{ player_id: 15, is_starter: true, sport_position_id: 3, jersey_number: 9, minutes_played: 80 }],
+    // Duración = cronómetro (se inició y finalizó enseguida): 0', no los 80' reglamentarios
+    lineup: [{ player_id: 15, is_starter: true, sport_position_id: 3, jersey_number: 9, minutes_played: 0 }],
     actions: [{ stat_code: 'goal', player_id: 15, value: 1 }, { stat_code: 'goal', player_id: 15, value: 1 }],
   })
   // Al publicar se borra el borrador local

@@ -24,7 +24,7 @@ test('Ficha: «Guardar borrador» y «Publicar resultado» deshabilitados hasta 
   const publicar = page.getByRole('button', { name: 'Publicar resultado' })
   await expect(borrador).toBeDisabled()
   await expect(publicar).toBeDisabled()
-  await expect(page.getByText('Se habilitan cuando termine el partido.')).toBeVisible()
+  await expect(page.getByText('Sin partido iniciado no hay ficha: toque «Iniciar partido» en el reloj y, al terminar, «Finalizar partido».')).toBeVisible()
 
   // Con el reloj en marcha siguen deshabilitados
   const reloj = page.getByRole('region', { name: 'Reloj del partido' })
@@ -80,12 +80,15 @@ test('Ficha: al terminar el partido, evaluación de 1 a 10 por jugador (Táctica
     const ev = (await r.json()).data.id
     await fetch(`${base}/${ev}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: true }] }) })
+    // El partido se inició hace 30 minutos (reloj en marcha)
+    await fetch(`/api/__test/clock/${ev}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periods: [{ period: 1, started_at: new Date(Date.now() - 30 * 60_000).toISOString(), paused_at: null }] }) })
     return ev
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
   // Antes de terminar no hay evaluación
   await expect(page.getByRole('group', { name: 'Evaluación del partido de Ana López' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Guardar y publicar resultado del partido' }).click()
+  await page.getByRole('button', { name: 'Finalizar partido' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
 

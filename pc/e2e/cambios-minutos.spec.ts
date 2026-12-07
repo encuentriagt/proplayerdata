@@ -92,18 +92,25 @@ test('Cambios: «Sale» con los titulares, «Entra» con el resto y minutos calc
   await expect(minutos.getByText("Titular, salió al 10'")).toBeVisible()
   await expect(minutos.getByText('Luis Pérez')).toHaveCount(0)
 
+  // El cronómetro marca 30:10 al finalizar: la duración es 30' (no la reglamentaria de 80')
+  await page.evaluate(async (ev) => {
+    await fetch(`/api/__test/clock/${ev}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periods: [{ period: 1, started_at: new Date(Date.now() - 30 * 60_000 - 10_000).toISOString(), paused_at: null }] }) })
+  }, id)
+  await page.reload()
   await page.getByRole('button', { name: 'Finalizar partido' }).click()
+  await expect(page.getByRole('dialog').getByText(/Quien sigue en la cancha suma hasta el minuto 30\./)).toBeVisible()
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
   // Al terminar, todos con sus minutos y la lista de jugadores completa
   await expect(page.getByRole('checkbox', { name: 'Ana López jugó' }).first()).toBeAttached()
   await expect(page.getByRole('checkbox', { name: 'Luis Pérez jugó' }).first()).toBeAttached()
   await expect(minutos.getByText("Entró al 10', hasta el final")).toBeVisible()
-  await expect(minutos.getByLabel('Luis Pérez: 70 minutos')).toBeVisible()
+  await expect(minutos.getByLabel('Luis Pérez: 20 minutos')).toBeVisible()
   const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!
   expect(sheet.body.lineup).toEqual(expect.arrayContaining([
     expect.objectContaining({ player_id: 15, is_starter: true, minutes_played: 10 }),
-    expect.objectContaining({ player_id: 18, is_starter: false, minutes_played: 70 }),
+    expect.objectContaining({ player_id: 18, is_starter: false, minutes_played: 20 }),
   ]))
   expect(sheet.body.actions).toEqual(expect.arrayContaining([{ type: 'sub_in', player_id: 18, related_player_id: 15, minute: 10 }]))
   expect(JSON.stringify(sheet.body)).not.toContain('minutes_manual')
@@ -179,7 +186,8 @@ test('Cronómetro: Iniciar, Pausa, Reanudar y Fin del partido; el minuto de los 
   // «Finalizar partido» (abajo): confirma y publica
   await page.getByRole('button', { name: 'Finalizar partido' }).click()
   const dialog = page.getByRole('dialog', { name: '¿Finalizar el partido y publicar el resultado?' })
-  await expect(dialog.getByText(/Quien sigue en la cancha suma hasta el minuto 80/)).toBeVisible()
+  // El reloj marca 40:00 (no 80:00): la duración es la del cronómetro
+  await expect(dialog.getByText(/Quien sigue en la cancha suma hasta el minuto 40\./)).toBeVisible()
   await dialog.getByRole('button', { name: 'Publicar', exact: true }).click()
   await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
   expect(api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!.body.publish).toBe(true)

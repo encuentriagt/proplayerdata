@@ -548,4 +548,45 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('avisos: tarjeta en vivo con su color y abre el partido', (
+    tester,
+  ) async {
+    final api = _api(
+      inbox: [
+        ..._ackedInbox(),
+        {
+          'id': 3,
+          'kind': 'live_card',
+          'title': 'Ana recibió tarjeta amarilla (min. 23)',
+          'body': 'Los Pinos vs Tigres',
+          'data': {
+            'event_id': '100',
+            'player_id': '21',
+            'child_name': 'Ana',
+            'card': 'yellow',
+            'minute': '23',
+          },
+          'read': true,
+          'created_at': todayAt(12),
+        },
+      ],
+    );
+    await _pump(tester, api);
+    await tester.tap(find.text('Avisos').first);
+    await tester.pumpAndSettle();
+    final yellow = find.byWidgetPredicate(
+      (w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration! as BoxDecoration).color == const Color(0xFFFFC928),
+    );
+    expect(yellow, findsOneWidget);
+    await tester.tap(find.text('Ana recibió tarjeta amarilla (min. 23)'));
+    await tester.pumpAndSettle();
+    expect(
+      api.requests.any((r) => r.path == 'app/children/21/events/100'),
+      isTrue,
+    );
+  });
 }

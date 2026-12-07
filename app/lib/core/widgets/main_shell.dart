@@ -85,6 +85,7 @@ class _MainShellState extends ConsumerState<MainShell>
       case 'live_score' ||
           'lineup' ||
           'substitution' ||
+          'live_card' ||
           'not_called' ||
           'callup_correction' ||
           'match_result' ||

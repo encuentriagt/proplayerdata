@@ -354,6 +354,11 @@ class _KindIcon extends StatelessWidget {
         color: PpdColors.green,
         child: Icon(Icons.north, color: PpdColors.onInk),
       ),
+      // Tarjeta en vivo: amarilla o roja según `card`.
+      'live_card' => _Circle(
+        color: PpdColors.paper,
+        child: _CardIcon(red: n.data['card'] == 'red'),
+      ),
       'lineup' => const _Circle(
         color: PpdColors.green,
         child: Icon(Icons.sports, color: PpdColors.onInk),
@@ -385,6 +390,27 @@ class _KindIcon extends StatelessWidget {
       ),
     };
   }
+}
+
+/// Tarjeta de árbitro (amarilla o roja), un poco inclinada.
+class _CardIcon extends StatelessWidget {
+  const _CardIcon({required this.red});
+
+  final bool red;
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+    angle: .2,
+    child: Container(
+      width: 16,
+      height: 22,
+      decoration: BoxDecoration(
+        color: red ? const Color(0xFFD32F2F) : const Color(0xFFFFC928),
+        borderRadius: BorderRadius.circular(3),
+        border: Border.all(color: const Color(0x33000000)),
+      ),
+    ),
+  );
 }
 
 class _Circle extends StatelessWidget {

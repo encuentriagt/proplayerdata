@@ -208,6 +208,27 @@ class EventController extends Controller
      * Marcador en vivo: el coach lo envía al pulsar "Notificar". Guarda el marcador y la hora y avisa a los
      * padres de los convocados. El mismo marcador otra vez no reenvía nada. Termina al publicar el resultado.
      */
+    /** Tarjeta en vivo: aviso a los padres de ese jugador («Ana recibió tarjeta amarilla (min. 23)»). */
+    public function liveCard(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
+    {
+        $access->authorize($access->canWorkOnTeam($event->team));
+        $data = $request->validate([
+            'player_id' => ['required', 'integer'],
+            'card' => ['required', Rule::in(['yellow', 'red'])],
+            'minute' => ['nullable', 'integer', 'min:0', 'max:300'],
+        ]);
+        if ($event->type !== 'match' || $event->isDraft() || $event->status === 'cancelled' || $event->result_published_at) {
+            return ApiError::response('live_not_allowed', 'Los avisos en vivo son solo para partidos publicados, no cancelados y sin resultado final.', 422);
+        }
+        if (! TeamPlayer::where('team_id', $event->team_id)->where('player_id', $data['player_id'])->exists()) {
+            return ApiError::response('validation_failed', 'El jugador no es del equipo.', 422, ['fields' => ['player_id' => ['No es del equipo.']]]);
+        }
+        $notified = $this->notifier->liveCard($event, (int) $data['player_id'], $data['card'], isset($data['minute']) ? (int) $data['minute'] : null);
+        Audit::log('event.live_card', $event, ['player_id' => (int) $data['player_id'], 'card' => $data['card'], 'minute' => $data['minute'] ?? null], $organization->id);
+
+        return response()->json(['data' => ['notified' => $notified]]);
+    }
+
     public function liveScore(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
         $access->authorize($access->canWorkOnTeam($event->team));

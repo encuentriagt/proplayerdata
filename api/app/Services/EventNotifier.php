@@ -204,6 +204,30 @@ final class EventNotifier
         return $sent;
     }
 
+    /** Tarjeta en vivo a los padres de ese jugador. */
+    public function liveCard(Event $event, int $playerId, string $card, ?int $minute): int
+    {
+        if ($this->seasonClosed($event)) {
+            return 0;
+        }
+        $event->loadMissing('team');
+        $p = Player::find($playerId);
+        if (! $p) {
+            return 0;
+        }
+        $rival = $event->opponent_name ?: 'rival por confirmar';
+        $color = $card === 'red' ? 'roja' : 'amarilla';
+
+        return $this->notifications->notify(
+            $this->guardiansOf([$p->id]), 'live_card', "event:{$event->id}:card:{$p->id}:".now()->format('YmdHisu'),
+            "{$p->first_name} recibió tarjeta {$color}".($minute !== null ? " (min. {$minute})" : ''),
+            "{$event->team->name} vs {$rival}",
+            ['event_id' => $event->id, 'team_id' => $event->team_id, 'player_id' => $p->id, 'child_name' => $p->first_name,
+                'card' => $card, 'minute' => $minute ?? '', 'team_name' => $event->team->name, 'opponent_name' => (string) $event->opponent_name],
+            $event->organization_id, $p->id,
+        );
+    }
+
     /** Cambio en el partido: «Luis entró al partido» / «Ana salió del partido · Jugó 25 minutos». */
     public function substitution(Event $event, int $subId, int $inId, int $outId, int $minute, int $minutesOut): int
     {

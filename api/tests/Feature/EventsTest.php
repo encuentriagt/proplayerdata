@@ -399,6 +399,25 @@ class EventsTest extends TestCase
         $this->assertStringContainsString('perdió por default 0–3 ante Liceo Norte', UserNotification::where('user_id', $papa->id)->where('kind', 'match_result')->latest('id')->value('body'));
     }
 
+    public function test_tarjeta_en_vivo(): void
+    {
+        ['coach' => $coach, 'team' => $team, 'otro' => $otro, 'ana' => $ana, 'papa' => $papa, 'org' => $org] = $this->setupTeam();
+        $ajeno = $this->player($org, $otro, 'Zoe');
+        $id = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->addHour()->toDateTimeString(),
+            'opponent_name' => 'Liceo Norte', 'publish' => false, 'callups' => [['player_id' => $ana->id]]])->json('data.id');
+        $url = $this->base."/events/{$id}/live-card";
+        $this->as($coach)->postJson($url, ['player_id' => $ana->id, 'card' => 'yellow', 'minute' => 23])->assertStatus(422)->assertJsonPath('error.code', 'live_not_allowed');
+        $this->as($coach)->postJson($this->base."/events/{$id}/publish")->assertOk();
+        $this->as($coach)->postJson($url, ['player_id' => $ajeno->id, 'card' => 'red'])->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
+        $this->as($coach)->postJson($url, ['player_id' => $ana->id, 'card' => 'blue'])->assertStatus(422);
+        $this->as($coach)->postJson($url, ['player_id' => $ana->id, 'card' => 'yellow', 'minute' => 23])->assertOk()->assertJsonPath('data.notified', 1);
+        $this->as($coach)->postJson($url, ['player_id' => $ana->id, 'card' => 'red'])->assertOk()->assertJsonPath('data.notified', 1);
+        $n = UserNotification::where('user_id', $papa->id)->where('kind', 'live_card')->orderBy('id')->get();
+        $this->assertSame(['Ana recibió tarjeta amarilla (min. 23)', 'Ana recibió tarjeta roja'], $n->pluck('title')->all());
+        $this->assertSame('Sub-12 vs Liceo Norte', $n[0]->body);
+        $this->assertSame('yellow', $n[0]->data['card']);
+    }
+
     public function test_asistencia_lesion_quitar_y_avisos(): void
     {
         ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();

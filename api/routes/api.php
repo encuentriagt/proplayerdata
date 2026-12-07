@@ -158,6 +158,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::patch('events/{event}', [EventController::class, 'update']);
         Route::delete('events/{event}', [EventController::class, 'destroy']);
         Route::post('events/{event}/live-score', [EventController::class, 'liveScore'])->middleware(['idempotent', 'throttle:api']);
+        Route::post('events/{event}/live-card', [EventController::class, 'liveCard'])->middleware(['idempotent', 'throttle:api']);
         Route::post('events/series', [EventController::class, 'series'])->middleware(['idempotent', 'throttle:invites']);
         Route::post('events/{event}/publish', [EventController::class, 'publish'])->middleware('idempotent');
         Route::put('events/{event}/callups', [EventController::class, 'callups'])->middleware('idempotent');

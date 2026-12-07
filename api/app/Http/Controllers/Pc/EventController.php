@@ -715,7 +715,8 @@ class EventController extends Controller
         return [array_keys($on), $on];
     }
 
-    private const RATING_KEYS = ['tactics', 'attitude', 'speed', 'technique', 'physical'];
+    /** Criterios de la evaluación por partido, en orden (v1.40). attitude/speed quedaron en la base sin uso. */
+    private const RATING_KEYS = ['technique', 'tactics', 'physical', 'psychological', 'socio_affective'];
 
 
 
@@ -730,6 +731,8 @@ class EventController extends Controller
         foreach (self::RATING_KEYS as $k) {
             $rules["ratings.*.$k"] = ['nullable', 'integer', 'min:1', 'max:10'];
         }
+        $rules['ratings.*.attitude'] = ['prohibited'];
+        $rules['ratings.*.speed'] = ['prohibited'];
         $data = $request->validate($rules);
         if ($event->forfeit !== null) {
             return ApiError::response('forfeit_match', 'Un partido por default no lleva evaluación de jugadores.', 422);

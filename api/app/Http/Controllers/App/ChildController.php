@@ -336,7 +336,7 @@ class ChildController extends Controller
             return null;
         }
         $r = \Illuminate\Support\Facades\DB::table('match_player_ratings')->where('event_id', $event->id)->where('player_id', $playerId)
-            ->first(['tactics', 'attitude', 'speed', 'technique', 'physical']);
+            ->first(['technique', 'tactics', 'physical', 'psychological', 'socio_affective']);
         $r = $r ? (array) $r : null;
 
         return $r && array_filter($r, fn ($v) => $v !== null) ? array_map(fn ($v) => $v === null ? null : (int) $v, $r) : null;

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:app/app.dart';
 import 'package:app/core/push/push_service.dart';
 import 'package:app/core/widgets/radar_chart.dart';
+import 'package:app/features/calendar/report/match_report_screen.dart';
 import 'package:app/features/calendar/presentation/stat_icon.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -116,6 +117,7 @@ Future<void> _openMatch(
   WidgetTester tester,
   FakeApi api, {
   bool home = false,
+  ReportSharer? sharer,
 }) async {
   FlutterSecureStorage.setMockInitialValues({
     'ppd.token': 'tok',
@@ -140,6 +142,7 @@ Future<void> _openMatch(
         FakeGoogleAuth(isAvailable: false).providerOverride,
         FakePhotoStore().providerOverride,
         FakeLinkSource().providerOverride,
+        if (sharer != null) reportSharerProvider.overrideWithValue(sharer),
       ],
       child: const PpdApp(),
     ),
@@ -349,5 +352,67 @@ void main() {
   testWidgets('sin evaluación no se muestra la sección', (tester) async {
     await _openMatch(tester, _api());
     expect(find.text('EVALUACIÓN DEL PARTIDO'), findsNothing);
+  });
+
+  testWidgets('partido con ficha: descarga el informe PDF', (tester) async {
+    final shared = <(int, String)>[];
+    final api = _api(
+      detailExtra: {
+        'status': 'finished',
+        'score_us': 2,
+        'score_them': 1,
+        'attendance': {'status': 'present'},
+        'child_played': {'is_starter': true, 'minutes_played': 60},
+        'child_stats': [
+          {'code': 'goal', 'name': 'Gol', 'value': 2},
+        ],
+      },
+    );
+    await _openMatch(
+      tester,
+      api,
+      sharer: (bytes, name) async => shared.add((bytes.length, name)),
+    );
+    final button = find.text('Descargar informe PDF');
+    await tester.scrollUntilVisible(
+      button,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final before = api.requests
+        .where((r) => r.path == 'app/children/21/events/100')
+        .length;
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    // Armar el PDF es trabajo real (fuentes y dibujo), fuera del reloj falso:
+    // se alterna el reloj real con el de la prueba hasta que esté listo.
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      if (find.text('Guardar o compartir PDF').evaluate().isNotEmpty) break;
+    }
+    await tester.pump();
+    expect(find.text('Informe del partido'), findsOneWidget);
+    // Pide los datos de nuevo al servidor antes de armarlo.
+    expect(
+      api.requests.where((r) => r.path == 'app/children/21/events/100').length,
+      greaterThan(before),
+    );
+    await tester.tap(find.text('Guardar o compartir PDF'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pumpAndSettle();
+    expect(shared, hasLength(1));
+    expect(shared.single.$1, greaterThan(1000));
+    expect(shared.single.$2, startsWith('Informe Ana vs Tigres'));
+  });
+
+  testWidgets('sin ficha no se ofrece el informe', (tester) async {
+    await _openMatch(tester, _api());
+    expect(find.text('Descargar informe PDF'), findsNothing);
   });
 }

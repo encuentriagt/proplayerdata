@@ -19,6 +19,7 @@ import 'calendar_screen.dart' show limitText;
 import 'callup_answer.dart';
 import 'result_hero.dart';
 import 'stat_icon.dart';
+import '../report/match_report_screen.dart';
 
 /// Detalle de un evento: datos generales y, por cada hijo convocado,
 /// convocatoria, asistencia, minutos y estadísticas.
@@ -108,6 +109,7 @@ class EventDetailScreen extends ConsumerWidget {
                 childId: id,
                 child: children.where((c) => c.id == id).firstOrNull,
                 sportCode: event?.sport?.code,
+                event: event,
               ),
           ],
         ),
@@ -321,12 +323,14 @@ class _ChildSection extends ConsumerWidget {
     required this.childId,
     required this.child,
     this.sportCode,
+    this.event,
   });
 
   final int eventId;
   final int childId;
   final Child? child;
   final String? sportCode;
+  final CalendarEvent? event;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -362,6 +366,7 @@ class _ChildSection extends ConsumerWidget {
                 childId: childId,
                 childName: c?.firstName ?? 'Su hijo',
                 sportCode: sportCode ?? value.event.sport?.code,
+                event: event,
               ),
               AsyncError(:final error)
                   when error is ApiException && error.code == 'plan_limit' =>
@@ -387,12 +392,16 @@ class _ChildData extends StatelessWidget {
     required this.childId,
     required this.childName,
     this.sportCode,
+    this.event,
   });
 
   final ChildEventDetail detail;
   final int childId;
   final String childName;
   final String? sportCode;
+
+  /// El partido del calendario (deporte, equipo, colegio) para el informe.
+  final CalendarEvent? event;
 
   @override
   Widget build(BuildContext context) {
@@ -495,6 +504,26 @@ class _ChildData extends StatelessWidget {
             _TimelineRow(entry: t, sportCode: sportCode),
         ],
         if (d.rating != null) _MatchRating(rating: d.rating!),
+        if (canDownloadMatchReport(d))
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MatchReportScreen(
+                    childId: childId,
+                    eventId: d.event.id,
+                    preview: event,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              label: const Text('Descargar informe PDF'),
+            ),
+          ),
         if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
           Padding(
             padding: const EdgeInsets.only(top: 8),

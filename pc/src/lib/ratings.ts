@@ -1,11 +1,15 @@
-/** Evaluación del jugador por partido (1–10), pedida a la API como v1.33: `event.player_ratings`. */
-export type RatingCode = 'tactics' | 'attitude' | 'speed' | 'technique' | 'physical'
+/**
+ * Evaluación del jugador por partido (1–10): `event.player_ratings`.
+ * v1.40: Técnico, Táctico, Físico, Psicológico y Socioafectivo (en ese orden). `attitude` y `speed` ya no existen
+ * (la API responde 422 si se envían); en partidos viejos, Psicológico y Socioafectivo vienen null.
+ */
+export type RatingCode = 'technique' | 'tactics' | 'physical' | 'psychological' | 'socio_affective'
 export const RATING_ATTRS: { code: RatingCode; name: string }[] = [
-  { code: 'tactics', name: 'Táctica' },
-  { code: 'attitude', name: 'Actitud' },
-  { code: 'speed', name: 'Velocidad' },
-  { code: 'technique', name: 'Técnica' },
+  { code: 'technique', name: 'Técnico' },
+  { code: 'tactics', name: 'Táctico' },
   { code: 'physical', name: 'Físico' },
+  { code: 'psychological', name: 'Psicológico' },
+  { code: 'socio_affective', name: 'Socioafectivo' },
 ]
 export type PlayerRating = { player_id: number } & Partial<Record<RatingCode, number | null>>
 export type RatingsState = Record<number, Partial<Record<RatingCode, number | null>>>

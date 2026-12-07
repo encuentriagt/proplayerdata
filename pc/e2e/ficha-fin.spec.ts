@@ -64,7 +64,7 @@ test('Ficha: solo salen los que llegaron; No asiste, Lesión y No justificado no
   await expect(page.getByRole('button', { name: 'Agregar Gol a Luis Pérez' })).toHaveCount(0)
 })
 
-test('Ficha: al terminar el partido, evaluación de 1 a 10 por jugador (Táctica, Actitud, Velocidad, Técnica, Físico) que se guarda con el resultado', async ({ page }) => {
+test('Ficha: al terminar el partido, evaluación de 1 a 10 por jugador (Técnico, Táctico, Físico, Psicológico, Socioafectivo) que se guarda con el resultado', async ({ page }) => {
   const api = mockApi(page)
   await page.goto('/colegio-demo/login')
   await page.getByLabel('Correo electrónico').fill('coach@demo.gt')
@@ -95,8 +95,12 @@ test('Ficha: al terminar el partido, evaluación de 1 a 10 por jugador (Táctica
   // Terminado: por jugador, los 5 criterios de 1 a 10
   const ana = page.getByRole('group', { name: 'Evaluación del partido de Ana López' })
   await expect(ana).toBeVisible()
-  await ana.getByLabel('Táctica de Ana López').selectOption('8')
-  await ana.getByLabel('Actitud de Ana López').selectOption('10')
+  // v1.40: los 5 criterios en este orden; ya no hay Actitud ni Velocidad
+  await expect(ana.getByRole('combobox')).toHaveCount(5)
+  const labels = await ana.getByRole('combobox').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.closest('label')?.textContent?.trim()))
+  expect(labels.join(' | ')).toMatch(/Técnico.*Táctico.*Físico.*Psicológico.*Socioafectivo/)
+  await ana.getByLabel('Táctico de Ana López').selectOption('8')
+  await ana.getByLabel('Psicológico de Ana López').selectOption('10')
   await ana.getByLabel('Físico de Ana López').selectOption('7')
   await expect(page.getByRole('button', { name: 'Guardar corrección' })).toHaveCount(0)
   // Publicado: «Enviar corrección» se habilita al cambiar la evaluación
@@ -104,11 +108,11 @@ test('Ficha: al terminar el partido, evaluación de 1 a 10 por jugador (Táctica
   await expect(page.getByRole('dialog')).toContainText('si cambia una ya avisada, sus padres reciben «Se actualizó la evaluación».')
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar corrección', exact: true }).click()
   await expect.poll(() => api.calls.find((c) => c.method === 'PUT' && c.path.endsWith('/player-ratings'))?.body).toEqual({ ratings: [
-    { player_id: 15, tactics: 8, attitude: 10, speed: null, technique: null, physical: 7 },
+    { player_id: 15, technique: null, tactics: 8, physical: 7, psychological: 10, socio_affective: null },
   ] })
   // Al volver a entrar se ve lo guardado
   await page.reload()
-  await expect(page.getByLabel('Actitud de Ana López')).toHaveValue('10')
+  await expect(page.getByLabel('Psicológico de Ana López')).toHaveValue('10')
   // Todo enviado y sin cambios: «Enviar corrección» deshabilitado
   await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeDisabled()
 })

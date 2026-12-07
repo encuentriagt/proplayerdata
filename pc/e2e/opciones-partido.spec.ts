@@ -28,6 +28,9 @@ async function deslizar(page: Page) {
 test('Opciones del partido: Editar y Cancelar actividad están en el menú de la derecha', async ({ page }) => {
   mockApi(page)
   await partido(page)
+  // Convocatoria sin «Convocar a todos» ni «Ninguno convocado»
+  await expect(page.getByRole('button', { name: 'Convocar a todos' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Ninguno convocado' })).toHaveCount(0)
   // Fuera del menú ya no están
   await expect(page.getByRole('link', { name: 'Editar' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Cancelar actividad' })).toHaveCount(0)

@@ -221,11 +221,22 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const gkMissing = !!conceded && goalkeeperFor(state, sport.positions) === null
   // Último goleador marcado: es el que se anuncia al pulsar «Notificar».
   const [lastScorer, setLastScorer] = useState<number | null>(null)
+  // Tarjetas en vivo (v1.37): cada tarjeta marcada con el partido en curso se puede avisar a los padres de ese jugador.
+  const [pendingCards, setPendingCards] = useState<PendingCard[]>([])
   const plus = (id: number, code: string) => {
     if ((allStatTypes.find((t) => t.code === code)?.scores ?? 0) > 0) setLastScorer(id)
+    const card = CARD_COLOR[code]
+    if (card && live && matchStarted) {
+      setPendingCards((c) => [...c, { key: `${id}-${code}-${Date.now()}`, player_id: id, card, minute: clockOn ? liveMinute() : null }])
+    }
     update((s) => tapPlus(s, id, code, allStatTypes))
   }
-  const minus = (id: number, code: string) => update((s) => tapMinus(s, id, code, allStatTypes))
+  const minus = (id: number, code: string) => {
+    // Si se quita la tarjeta, se quita también su aviso pendiente (el más reciente de ese jugador y color).
+    const card = CARD_COLOR[code]
+    if (card) setPendingCards((c) => { let i = c.length - 1; while (i >= 0 && !(c[i].player_id === id && c[i].card === card && !c[i].sent)) i--; return i < 0 ? c : c.filter((_, j) => j !== i) })
+    update((s) => tapMinus(s, id, code, allStatTypes))
+  }
   const playing = players.filter((p) => state.lineup[p.id]?.played)
 
   if (!players.length) return <Empty>{event.attendance.length ? 'Nadie llegó al partido según la asistencia.' : 'El equipo no tiene jugadores activos.'}</Empty>
@@ -324,6 +335,15 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             <button className="btn-ghost min-h-9 text-sm" onClick={() => setShowAll((v) => !v)}>
               {showAll ? 'Ver solo en la cancha' : `Ver todos (${players.length})`}
             </button>
+          </div>
+        )}
+        {pendingCards.length > 0 && (
+          <div className="space-y-2" aria-label="Tarjetas para avisar">
+            {pendingCards.map((c) => (
+              <CardNotify key={c.key} event={event} item={c} player={rosterById.get(c.player_id) ?? null}
+                onSent={() => setPendingCards((all) => all.map((x) => (x.key === c.key ? { ...x, sent: true } : x)))}
+                onDismiss={() => setPendingCards((all) => all.filter((x) => x.key !== c.key))} />
+            ))}
           </div>
         )}
         {/* Celular: filas que se expanden (diseño) */}
@@ -787,6 +807,47 @@ function canNotifyLive(e: EventDetail): boolean {
 }
 
 /** Botón «Notificar» junto al marcador: avisa a los padres de los convocados con el marcador actual. */
+interface PendingCard { key: string; player_id: number; card: 'yellow' | 'red'; minute: number | null; sent?: boolean }
+
+/**
+ * Aviso de tarjeta (v1.37, `POST events/{id}/live-card`): solo a los padres de ese jugador.
+ * Cada aviso tiene su clave de idempotencia: reintentar no lo duplica.
+ */
+function CardNotify({ event, item, player, onSent, onDismiss }: {
+  event: EventDetail; item: PendingCard; player: RosterEntry | null; onSent: () => void; onDismiss: () => void
+}) {
+  const [notified, setNotified] = useState<number | null>(null)
+  const notify = usePcMutation<void, { notified: number }>({
+    method: 'POST', path: `events/${event.id}/live-card`, idempotent: true,
+    body: () => ({ player_id: item.player_id, card: item.card, minute: item.minute }),
+    onSuccess: (r) => { setNotified(r.notified); onSent() },
+  })
+  const name = player?.full_name ?? 'el jugador'
+  const label = `Tarjeta ${item.card === 'yellow' ? 'amarilla' : 'roja'} para ${name}${item.minute !== null ? ` (min. ${item.minute})` : ''}`
+  return (
+    <div role="group" aria-label={label} className={`card flex flex-wrap items-center gap-3 p-3 ring-2 ${item.card === 'yellow' ? 'ring-yellow-400' : 'ring-red-600'}`}>
+      <CardIcon color={item.card} />
+      <p className="min-w-0 flex-1 text-sm font-semibold">{label}</p>
+      {notified !== null ? (
+        <>
+          <p className="text-sm text-muted" aria-live="polite">
+            {notified ? `Se avisó a ${notified === 1 ? '1 padre' : `${notified} padres`}.` : 'No hay padres con la App para avisar.'}
+          </p>
+          <button className="btn-ghost min-h-9 text-sm" onClick={onDismiss}>Cerrar</button>
+        </>
+      ) : (
+        <>
+          <button className="btn-primary min-h-10 text-sm" disabled={notify.isPending} onClick={() => notify.mutate()}>
+            <BellRing className="size-4" aria-hidden /> {notify.isPending ? 'Notificando…' : 'Notificar a sus padres'}
+          </button>
+          <button className="btn-ghost min-h-9 text-sm" disabled={notify.isPending} onClick={onDismiss}>No avisar</button>
+        </>
+      )}
+      {notify.error != null && <div className="w-full"><ErrorAlert error={notify.error} /></div>}
+    </div>
+  )
+}
+
 function LiveNotify({ event, us, them, scorer, started }: { event: EventDetail; us: number; them: number; scorer: RosterEntry | null; started: boolean }) {
   const [sent, setSent] = useState<{ live: LiveScore; changed: boolean } | null>(null)
   const live = sent?.live ?? event.live ?? null

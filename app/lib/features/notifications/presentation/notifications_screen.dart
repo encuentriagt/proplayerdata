@@ -9,6 +9,7 @@ import '../../../core/theme/typography.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/sport_icon.dart';
 import '../../../core/widgets/v3.dart';
+import '../../calendar/application/calendar_providers.dart';
 import '../application/notifications_providers.dart';
 import '../data/notifications_repository.dart';
 
@@ -106,6 +107,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     } else if (n.kind == 'link_invitation') {
       context.push('/invitaciones');
     } else if (n.eventId != null) {
+      // Siempre con datos frescos: puede ser una corrección del partido.
+      ref.invalidate(childEventProvider);
       final ids = n.childIds.join(',');
       context.push('/eventos/${n.eventId}${ids.isEmpty ? '' : '?hijos=$ids'}');
     }

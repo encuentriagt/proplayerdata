@@ -589,4 +589,49 @@ void main() {
       isTrue,
     );
   });
+
+  testWidgets('avisos: la ficha corregida no se descarta y abre datos nuevos', (
+    tester,
+  ) async {
+    Map<String, dynamic> result(int id, String title, {bool fixed = false}) => {
+      'id': id,
+      'kind': 'match_result',
+      'title': title,
+      'body': 'Los Pinos vs Tigres',
+      'data': {
+        'event_id': '100',
+        'player_id': '21',
+        'child_name': 'Ana',
+        if (fixed) 'corrected': 'true',
+      },
+      'read': true,
+      'created_at': todayAt(fixed ? 13 : 12),
+    };
+    final api = _api(
+      inbox: [
+        ..._ackedInbox(),
+        result(4, 'Ganaron 2 a 1'),
+        result(5, 'Ficha corregida: ganaron 3 a 1', fixed: true),
+      ],
+    );
+    await _pump(tester, api);
+    await tester.tap(find.text('Avisos').first);
+    await tester.pumpAndSettle();
+    // Dos avisos del mismo partido: los dos en la bandeja.
+    expect(find.text('Ganaron 2 a 1'), findsOneWidget);
+    expect(find.text('Ficha corregida: ganaron 3 a 1'), findsOneWidget);
+
+    int detailCalls() => api.requests
+        .where((r) => r.path == 'app/children/21/events/100')
+        .length;
+    await tester.tap(find.text('Ganaron 2 a 1'));
+    await tester.pumpAndSettle();
+    final first = detailCalls();
+    expect(first, greaterThan(0));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ficha corregida: ganaron 3 a 1'));
+    await tester.pumpAndSettle();
+    expect(detailCalls(), greaterThan(first));
+  });
 }

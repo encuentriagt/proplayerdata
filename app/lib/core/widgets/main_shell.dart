@@ -116,6 +116,9 @@ class _MainShellState extends ConsumerState<MainShell>
     }
     final route = pushRoute(m.data);
     if (route == null) return;
+    // Un aviso nuevo del mismo partido (ficha corregida, evaluación
+    // actualizada) debe mostrar los datos nuevos, no los ya cargados.
+    if (route.startsWith('/eventos/')) ref.invalidate(childEventProvider);
     // Las pestañas se abren con go; lo demás encima de la pestaña actual.
     const tabs = ['/', '/calendario', '/deportes', '/avisos', '/hijos'];
     tabs.contains(route) ? context.go(route) : context.push(route);

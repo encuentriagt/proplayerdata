@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:app/app.dart';
 import 'package:app/core/push/push_service.dart';
+import 'package:app/core/widgets/radar_chart.dart';
 import 'package:app/features/calendar/presentation/stat_icon.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -319,19 +320,22 @@ void main() {
     );
     // Con minuto primero; sin minuto, al final y sin raya.
     expect(find.text("23'"), findsOneWidget);
-    expect(find.text('—'), findsNothing);
+    // El minuto a minuto no pone raya: el único «—» es la barra sin valor.
+    expect(find.text('—').evaluate().length, lessThanOrEqualTo(1));
     final minute = tester.getTopLeft(find.text("23'")).dy;
     final noMinute = tester.getTopLeft(find.text('Gol').last).dy;
     expect(minute < noMinute, isTrue);
 
     await tester.scrollUntilVisible(
-      find.text('Socioafectivo 6/10'),
+      find.byType(RadarChart),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Evaluación del partido'), findsOneWidget);
-    expect(find.text('Técnico 8/10'), findsOneWidget);
-    expect(find.text('Físico —'), findsOneWidget);
+    expect(find.text('EVALUACIÓN DEL PARTIDO'), findsOneWidget);
+    expect(find.text('1 a 10'), findsOneWidget);
+    // Barras: nombre y valor; sin valor, «—».
+    expect(find.text('Socioafectivo'), findsOneWidget);
+    expect(find.text('—'), findsOneWidget);
     expect(
       find.bySemanticsLabel(
         RegExp(
@@ -344,6 +348,6 @@ void main() {
 
   testWidgets('sin evaluación no se muestra la sección', (tester) async {
     await _openMatch(tester, _api());
-    expect(find.text('Evaluación del partido'), findsNothing);
+    expect(find.text('EVALUACIÓN DEL PARTIDO'), findsNothing);
   });
 }

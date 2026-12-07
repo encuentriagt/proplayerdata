@@ -118,6 +118,22 @@ class Event extends Model
         };
     }
 
+    /**
+     * Minutos jugados según el cronómetro: suma de (pausa − inicio) de cada tiempo terminado,
+     * redondeada al minuto más cercano. null si el reloj no se usó o no se terminó ningún tiempo.
+     */
+    public function clockMinutes(): ?int
+    {
+        $secs = 0;
+        foreach ($this->clock['periods'] ?? [] as $p) {
+            if (! empty($p['started_at']) && ! empty($p['paused_at'])) {
+                $secs += max(0, \Carbon\Carbon::parse($p['paused_at'])->getTimestamp() - \Carbon\Carbon::parse($p['started_at'])->getTimestamp());
+            }
+        }
+
+        return $secs > 0 ? (int) round($secs / 60) : null;
+    }
+
     public function payload(): array
     {
         return [
@@ -140,6 +156,7 @@ class Event extends Model
             'score_us' => $this->score_us,
             'score_them' => $this->score_them,
             'forfeit' => $this->forfeit, // win | loss | null: «Ganado/Perdido por default»
+            'duration_minutes' => $this->duration_minutes, // duración real (cronómetro), null si no se usó
             // Penales (solo si el partido terminó empatado y se cobraron). kicks: [{player_id, scored}] en orden.
             'shootout' => $this->shootout_us !== null ? ['score_us' => $this->shootout_us, 'score_them' => $this->shootout_them, 'kicks' => $this->shootout_kicks ?? []] : null,
             'live' => $this->livePayload(),

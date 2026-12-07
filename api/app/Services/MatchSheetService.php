@@ -138,6 +138,8 @@ final class MatchSheetService
                 'score_us' => $data['score_us'],
                 'score_them' => $data['score_them'],
                 'forfeit' => $data['forfeit'] ?? null,
+                // Duración real: la que manda la PC o, si no, la del cronómetro (null si no se usó).
+                'duration_minutes' => $data['duration_minutes'] ?? $locked->clockMinutes(),
                 'shootout_us' => $shootout['score_us'] ?? null,
                 'shootout_them' => $shootout['score_them'] ?? null,
                 'shootout_kicks' => $shootout ? array_map(fn ($k) => ['player_id' => (int) $k['player_id'], 'scored' => (bool) $k['scored']], $shootout['kicks']) : null,

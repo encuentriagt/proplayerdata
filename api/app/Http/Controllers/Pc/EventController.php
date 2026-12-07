@@ -717,6 +717,8 @@ class EventController extends Controller
 
     private const RATING_KEYS = ['tactics', 'attitude', 'speed', 'technique', 'physical'];
 
+
+
     /**
      * Evaluación del jugador en este partido (1–10). Reemplaza la del partido: quien no viene queda sin evaluación.
      * Solo con el partido terminado («Fin del partido» o resultado publicado) y a jugadores que jugaron.
@@ -741,11 +743,11 @@ class EventController extends Controller
             return ApiError::response('player_not_played', 'Solo se evalúa a jugadores que jugaron el partido.', 422, ['player_ids' => $bad]);
         }
 
-        $newlyRated = DB::transaction(function () use ($event, $data, $access) {
+        [$newlyRated, $updated] = DB::transaction(function () use ($event, $data, $access) {
             $prev = DB::table('match_player_ratings')->where('event_id', $event->id)->get()->keyBy('player_id');
             DB::table('match_player_ratings')->where('event_id', $event->id)
                 ->whereNotIn('player_id', array_map(fn ($r) => (int) $r['player_id'], $data['ratings']) ?: [0])->delete();
-            $new = [];
+            $new = $upd = [];
             foreach ($data['ratings'] as $r) {
                 $vals = [];
                 foreach (self::RATING_KEYS as $k) {
@@ -757,16 +759,21 @@ class EventController extends Controller
                     $vals + ['rated_by' => $access->user->id, 'updated_at' => now(), 'created_at' => $old->created_at ?? now(), 'notified_at' => $old->notified_at ?? null]);
                 if (! ($old->notified_at ?? null) && array_filter($vals, fn ($v) => $v !== null)) {
                     $new[] = $pid;
+                } elseif (($old->notified_at ?? null) && array_map(fn ($k) => $old->$k === null ? null : (int) $old->$k, self::RATING_KEYS) !== array_values($vals)) {
+                    $upd[] = $pid; // ya se le había avisado y cambió
                 }
             }
 
-            return $new;
+            return [$new, $upd];
         });
 
         // Aviso (una vez por niño y partido) solo si el resultado ya está publicado.
         if ($event->result_published_at !== null && $newlyRated) {
             $this->notifier->ratingAvailable($event, $newlyRated);
             DB::table('match_player_ratings')->where('event_id', $event->id)->whereIn('player_id', $newlyRated)->update(['notified_at' => now()]);
+        }
+        if ($event->result_published_at !== null && $updated) {
+            $this->notifier->ratingAvailable($event, $updated, true);
         }
         Audit::log('event.player_ratings', $event, ['count' => count($data['ratings'])], $organization->id);
 
@@ -845,6 +852,9 @@ class EventController extends Controller
 
         if ($result['first_publish'] || $result['score_changed']) {
             $this->notifier->result($event, $result['score_changed']);
+        } elseif ($result['changed_players']) {
+            // Mismo marcador, pero cambió la ficha de algunos niños: solo a sus padres.
+            $this->notifier->sheetCorrected($event, $result['changed_players']);
         }
         Audit::log('event.match_sheet_saved', $event, [
             'score' => "{$event->score_us}-{$event->score_them}", 'published' => (bool) $event->result_published_at,

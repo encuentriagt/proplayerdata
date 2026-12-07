@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:app/app.dart';
 import 'package:app/core/push/push_service.dart';
+import 'package:app/features/calendar/presentation/stat_icon.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,7 @@ FakeApi _api({
   String? response,
   String? to,
   String? from,
+  Map<String, dynamic> detailExtra = const {},
 }) => FakeApi((r) {
   switch ((r.method, r.path)) {
     case ('GET', 'auth/me'):
@@ -79,7 +81,10 @@ FakeApi _api({
       });
     case ('GET', 'app/children/21/events/100'):
       return FakeResponse(200, {
-        'data': _match(status: status, response: response, to: to, from: from),
+        'data': {
+          ..._match(status: status, response: response, to: to, from: from),
+          ...detailExtra,
+        },
       });
     case ('POST', 'app/children/21/events/100/callup-response'):
       return FakeResponse(
@@ -260,5 +265,80 @@ void main() {
     await _openMatch(tester, _api(status: 'not_called'));
     expect(find.text('No convocado'), findsOneWidget);
     expect(find.text('¿Ana asiste al partido?'), findsNothing);
+  });
+
+  testWidgets('partido finalizado: sin pregunta; evaluación, íconos y minuto '
+      'a minuto', (tester) async {
+    await _openMatch(
+      tester,
+      _api(
+        detailExtra: {
+          'status': 'finished',
+          'score_us': 2,
+          'score_them': 1,
+          'attendance': {'status': 'present'},
+          'child_stats': [
+            {'code': 'yellow_card', 'name': 'Tarjeta amarilla', 'value': 1},
+            {'code': 'goal', 'name': 'Gol', 'value': 2},
+          ],
+          'child_timeline': [
+            {'type': 'stat', 'stat_code': 'goal', 'stat_name': 'Gol'},
+            {
+              'type': 'stat',
+              'minute': 23,
+              'stat_code': 'yellow_card',
+              'stat_name': 'Tarjeta amarilla',
+            },
+          ],
+          'rating': {
+            'tactics': 8,
+            'attitude': 9,
+            'speed': 7,
+            'technique': 6,
+            'physical': null,
+          },
+        },
+      ),
+    );
+    expect(find.text('¿Ana asiste al partido?'), findsNothing);
+    expect(button(enviar), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text("23'"),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final pills = tester.widgetList<StatPill>(find.byType(StatPill));
+    expect(
+      [for (final p in pills) '${p.value} ${p.name}'],
+      ['1 Tarjeta amarilla', '2 Gol'],
+    );
+    expect(
+      find.byWidgetPredicate((w) => w is StatIcon && w.code == 'yellow_card'),
+      findsNWidgets(2),
+    );
+    // Con minuto primero; sin minuto, al final y sin raya.
+    expect(find.text("23'"), findsOneWidget);
+    expect(find.text('—'), findsNothing);
+    final minute = tester.getTopLeft(find.text("23'")).dy;
+    final noMinute = tester.getTopLeft(find.text('Gol').last).dy;
+    expect(minute < noMinute, isTrue);
+
+    await tester.scrollUntilVisible(
+      find.text('Físico —'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Evaluación del partido'), findsOneWidget);
+    expect(find.text('Táctica 8/10'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('Evaluación del partido: Táctica 8')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('sin evaluación no se muestra la sección', (tester) async {
+    await _openMatch(tester, _api());
+    expect(find.text('Evaluación del partido'), findsNothing);
   });
 }

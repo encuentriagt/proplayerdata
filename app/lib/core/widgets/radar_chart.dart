@@ -12,33 +12,41 @@ class RadarChart extends StatelessWidget {
     required this.values,
     required this.color,
     this.size = 280,
+    this.max = 100,
+    this.title = 'Evaluación del coach',
   });
 
-  /// (nombre, valor 0–100) en el orden en que se dibujan los ejes.
-  final List<(String, int)> values;
+  /// (nombre, valor 0–[max]) en el orden en que se dibujan los ejes. Un
+  /// valor null se dibuja en 0 y se rotula «—».
+  final List<(String, int?)> values;
   final Color color;
   final double size;
+  final int max;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
-    final label = values.map((v) => '${v.$1} ${v.$2}').join(', ');
+    final label = values
+        .map((v) => '${v.$1} ${v.$2 ?? 'sin valor'}')
+        .join(', ');
     return Semantics(
-      label: 'Evaluación del coach: $label',
+      label: '$title: $label',
       excludeSemantics: true,
       child: SizedBox(
         width: size,
         height: size,
-        child: CustomPaint(painter: _RadarPainter(values, color)),
+        child: CustomPaint(painter: _RadarPainter(values, color, max)),
       ),
     );
   }
 }
 
 class _RadarPainter extends CustomPainter {
-  _RadarPainter(this.values, this.color);
+  _RadarPainter(this.values, this.color, this.max);
 
-  final List<(String, int)> values;
+  final List<(String, int?)> values;
   final Color color;
+  final int max;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -78,7 +86,7 @@ class _RadarPainter extends CustomPainter {
     }
 
     // Área del hijo.
-    double r(int i) => radius * values[i].$2 / 100;
+    double r(int i) => radius * ((values[i].$2 ?? 0) / max).clamp(0.0, 1.0);
     final area = polygon(r);
     canvas.drawPath(area, Paint()..color = color.withValues(alpha: .22));
     canvas.drawPath(
@@ -102,7 +110,7 @@ class _RadarPainter extends CustomPainter {
         text: TextSpan(
           children: [
             TextSpan(
-              text: '${values[i].$2}\n',
+              text: '${values[i].$2 ?? '—'}\n',
               style: TextStyle(
                 fontFamily: 'SairaExtraCondensed',
                 fontWeight: FontWeight.w800,
@@ -132,5 +140,5 @@ class _RadarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RadarPainter old) =>
-      old.values != values || old.color != color;
+      old.values != values || old.color != color || old.max != max;
 }

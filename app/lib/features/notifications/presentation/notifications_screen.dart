@@ -359,6 +359,10 @@ class _KindIcon extends StatelessWidget {
         color: PpdColors.paper,
         child: _CardIcon(red: n.data['card'] == 'red'),
       ),
+      'player_rating' => const _Circle(
+        color: PpdColors.ink,
+        child: Icon(Icons.radar, color: PpdColors.gold),
+      ),
       'lineup' => const _Circle(
         color: PpdColors.green,
         child: Icon(Icons.sports, color: PpdColors.onInk),

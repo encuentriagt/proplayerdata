@@ -127,6 +127,7 @@ void main() {
         'lineup',
         'substitution',
         'live_card',
+        'player_rating',
         'not_called',
         'callup_correction',
       ]) {

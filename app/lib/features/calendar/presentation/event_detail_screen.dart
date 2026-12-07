@@ -7,8 +7,8 @@ import '../../../core/theme/typography.dart';
 import '../../../core/time/guatemala_time.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/message_banner.dart';
+import '../../../core/widgets/radar_chart.dart';
 import '../../../core/widgets/sport_icon.dart';
-import '../../../core/widgets/stat_box.dart';
 import '../../../core/widgets/v3.dart';
 import '../../children/application/children_providers.dart';
 import '../../children/data/children_models.dart';
@@ -18,6 +18,7 @@ import '../data/event_models.dart';
 import 'calendar_screen.dart' show limitText;
 import 'callup_answer.dart';
 import 'result_hero.dart';
+import 'stat_icon.dart';
 
 /// Detalle de un evento: datos generales y, por cada hijo convocado,
 /// convocatoria, asistencia, minutos y estadísticas.
@@ -106,6 +107,7 @@ class EventDetailScreen extends ConsumerWidget {
                 eventId: eventId,
                 childId: id,
                 child: children.where((c) => c.id == id).firstOrNull,
+                sportCode: event?.sport?.code,
               ),
           ],
         ),
@@ -318,11 +320,13 @@ class _ChildSection extends ConsumerWidget {
     required this.eventId,
     required this.childId,
     required this.child,
+    this.sportCode,
   });
 
   final int eventId;
   final int childId;
   final Child? child;
+  final String? sportCode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -357,6 +361,7 @@ class _ChildSection extends ConsumerWidget {
                 detail: value,
                 childId: childId,
                 childName: c?.firstName ?? 'Su hijo',
+                sportCode: sportCode ?? value.event.sport?.code,
               ),
               AsyncError(:final error)
                   when error is ApiException && error.code == 'plan_limit' =>
@@ -381,11 +386,13 @@ class _ChildData extends StatelessWidget {
     required this.detail,
     required this.childId,
     required this.childName,
+    this.sportCode,
   });
 
   final ChildEventDetail detail;
   final int childId;
   final String childName;
+  final String? sportCode;
 
   @override
   Widget build(BuildContext context) {
@@ -467,7 +474,13 @@ class _ChildData extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final s in d.stats!) StatBox(name: s.name, value: s.value),
+              for (final s in d.stats!)
+                StatPill(
+                  code: s.code,
+                  name: s.name,
+                  value: s.value,
+                  sportCode: sportCode,
+                ),
             ],
           ),
         ],
@@ -478,8 +491,11 @@ class _ChildData extends StatelessWidget {
             style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
-          for (final t in d.timeline) _TimelineRow(entry: t),
+          for (final t in d.timeline)
+            _TimelineRow(entry: t, sportCode: sportCode),
         ],
+        if (d.rating != null)
+          _MatchRating(rating: d.rating!, sportCode: sportCode),
         if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -495,19 +511,21 @@ class _ChildData extends StatelessWidget {
 
 /// «23'  Gol» con el color del tipo de jugada.
 class _TimelineRow extends StatelessWidget {
-  const _TimelineRow({required this.entry});
+  const _TimelineRow({required this.entry, this.sportCode});
 
   final TimelineEntry entry;
+  final String? sportCode;
 
   @override
   Widget build(BuildContext context) {
     final t = entry;
-    final (icon, color) = switch (t.type) {
-      'sub_in' => (Icons.arrow_upward, PpdColors.greenText),
-      'sub_out' => (Icons.arrow_downward, PpdColors.muted),
-      _ => (Icons.star_rounded, PpdColors.goldText),
+    final color = switch (t.type) {
+      'sub_in' => PpdColors.greenText,
+      'sub_out' => statRed,
+      _ => PpdColors.ink,
     };
-    final minute = t.minute == null ? '—' : "${t.minute}'";
+    // Sin minuto no se pone raya: el espacio queda vacío.
+    final minute = t.minute == null ? '' : "${t.minute}'";
     return Semantics(
       label: t.minute == null ? t.label : 'Minuto ${t.minute}: ${t.label}',
       excludeSemantics: true,
@@ -522,7 +540,10 @@ class _TimelineRow extends StatelessWidget {
               width: 52,
               child: Text(minute, style: PpdType.headline(26, color: color)),
             ),
-            Icon(icon, size: 18, color: color),
+            StatIcon(
+              code: t.type == 'stat' ? t.statCode : t.type,
+              sportCode: sportCode,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -536,6 +557,63 @@ class _TimelineRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// «Evaluación del partido»: radar de 5 ejes (0–10) y cada valor en número.
+class _MatchRating extends StatelessWidget {
+  const _MatchRating({required this.rating, this.sportCode});
+
+  final MatchRating rating;
+  final String? sportCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final color = sportCode == null
+        ? PpdColors.greenText
+        : sportPalette(sportCode!).text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        Text(
+          'Evaluación del partido',
+          style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        Center(
+          child: RadarChart(
+            values: rating.axes,
+            color: color,
+            max: 10,
+            size: 260,
+            title: 'Evaluación del partido',
+          ),
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (name, value) in rating.axes)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: PpdColors.paper,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  value == null ? '$name —' : '$name $value/10',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -48,9 +48,14 @@ class CallupAnswer extends ConsumerStatefulWidget {
         c.isCalled &&
         !isAnswered(c) &&
         !e.isCancelled &&
+        !_isOver(e) &&
         start != null &&
         start.isAfter(DateTime.now());
   }
+
+  /// Ya se jugó: tiene resultado, se marcó terminado o ganado por default.
+  static bool _isOver(CalendarEvent e) =>
+      e.hasResult || e.status == 'finished' || e.forfeit != null;
 
   /// Se puede responder si está convocado, el evento no se canceló y todavía
   /// no empezó.
@@ -60,6 +65,9 @@ class CallupAnswer extends ConsumerStatefulWidget {
         : DateTime.tryParse(d.event.startsAt!);
     return (d.callup?.isCalled ?? false) &&
         !d.event.isCancelled &&
+        !_isOver(d.event) &&
+        d.attendance == null &&
+        d.played == null &&
         start != null &&
         start.isAfter(DateTime.now());
   }

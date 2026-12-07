@@ -245,6 +245,7 @@ class ChildEventDetail {
     this.childShotsTaken,
     this.childShotsScored,
     this.timeline = const [],
+    this.rating,
   });
 
   final CalendarEvent event;
@@ -265,6 +266,9 @@ class ChildEventDetail {
 
   /// Minuto a minuto del hijo (vacío hasta que se publique el resultado).
   final List<TimelineEntry> timeline;
+
+  /// Evaluación del coach en este partido (1–10 por eje), o null.
+  final MatchRating? rating;
 
   bool get hasShootout => shootoutUs != null && shootoutThem != null;
 
@@ -294,11 +298,53 @@ class ChildEventDetail {
       shootoutThem: n(shootout?['score_them']),
       childShotsTaken: n(mine?['taken']),
       childShotsScored: n(mine?['scored']),
+      rating: json['rating'] is Map
+          ? MatchRating.fromJson(
+              Map<String, dynamic>.from(json['rating'] as Map),
+            )
+          : null,
       timeline: [
         if (json['child_timeline'] is List)
           for (final e in (json['child_timeline'] as List).whereType<Map>())
             TimelineEntry.fromJson(Map<String, dynamic>.from(e)),
       ]..sort(TimelineEntry.compare),
+    );
+  }
+}
+
+/// Evaluación del partido (API v1.34): cada eje de 1 a 10, o null.
+class MatchRating {
+  const MatchRating({
+    this.tactics,
+    this.attitude,
+    this.speed,
+    this.technique,
+    this.physical,
+  });
+
+  final int? tactics;
+  final int? attitude;
+  final int? speed;
+  final int? technique;
+  final int? physical;
+
+  /// Los cinco ejes en el orden de la maqueta.
+  List<(String, int?)> get axes => [
+    ('Táctica', tactics),
+    ('Actitud', attitude),
+    ('Velocidad', speed),
+    ('Técnica', technique),
+    ('Físico', physical),
+  ];
+
+  factory MatchRating.fromJson(Map<String, dynamic> json) {
+    int? n(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    return MatchRating(
+      tactics: n(json['tactics']),
+      attitude: n(json['attitude']),
+      speed: n(json['speed']),
+      technique: n(json['technique']),
+      physical: n(json['physical']),
     );
   }
 }
@@ -332,7 +378,11 @@ class TimelineEntry {
           : statName ?? statCode ?? '',
   };
 
+  /// Por tiempo y minuto; las jugadas sin minuto van al final.
   static int compare(TimelineEntry a, TimelineEntry b) {
+    if ((a.minute == null) != (b.minute == null)) {
+      return a.minute == null ? 1 : -1;
+    }
     final p = (a.period ?? 0).compareTo(b.period ?? 0);
     return p != 0 ? p : (a.minute ?? 0).compareTo(b.minute ?? 0);
   }

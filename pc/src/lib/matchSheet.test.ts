@@ -1,4 +1,4 @@
-import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, saveSub, subError, statLabel, type SheetState } from './matchSheet'
+import { loadDraft, saveDraft, clearDraft, scoredByPlayers, sheetFromEvent, statCount, tapMinus, tapPlus, toPayload, visibleStatTypes, rivalScore, goalkeeperFor, kickPlus, kickMinus, shootoutUs, onFieldAt, playTimes, subWarnings, wentOutBefore, withMinutes, saveSub, subError, statLabel, setPlayMinute, clockMinute, type SheetState } from './matchSheet'
 import type { EventDetail, RosterEntry, StatType } from './types'
 
 const roster: RosterEntry[] = [
@@ -61,6 +61,25 @@ describe('ficha del partido', () => {
     expect(statCount(s, 15, 'goal')).toBe(2)
     expect(s.subs).toEqual([{ in_id: 18, out_id: 15, minute: 40 }])
     expect(s.other).toHaveLength(1)
+  })
+
+  it('jugadas con minuto: + guarda minuto y tiempo; − quita la última con su minuto; se corrige o vacía el minuto', () => {
+    let s = sheetFromEvent(event(), roster)
+    s = tapPlus(s, 15, 'yellow_card', statTypes, { minute: 23, period: 1 })
+    s = tapPlus(s, 15, 'yellow_card', statTypes, { minute: 60, period: 2 })
+    expect(s.stats.map((t) => [t.minute, t.period])).toEqual([[23, 1], [60, 2]])
+    s = tapMinus(s, 15, 'yellow_card', statTypes)
+    expect(s.stats.map((t) => t.minute)).toEqual([23])
+    s = setPlayMinute(s, 0, 25)
+    expect(toPayload(s, true).actions).toContainEqual({ stat_code: 'yellow_card', player_id: 15, value: 1, minute: 25, period: 1 })
+    s = setPlayMinute(s, 0, null)
+    expect(toPayload(s, true).actions).toContainEqual({ stat_code: 'yellow_card', player_id: 15, value: 1 })
+  })
+
+  it('minuto del cronómetro hacia arriba (22:40 → 23) y el tiempo en que va', () => {
+    const t0 = Date.parse('2026-12-06T10:00:00Z')
+    expect(clockMinute([new Date(t0).toISOString()], 45, t0 + (22 * 60 + 40) * 1000)).toEqual({ period: 1, minute: 23 })
+    expect(clockMinute([new Date(t0).toISOString(), new Date(t0 + 3600e3).toISOString()], 45, t0 + 3600e3 + 10 * 60e3 + 5e3)).toEqual({ period: 2, minute: 56 })
   })
 
   it('+ agrega una acción y marca al jugador; − quita la última', () => {

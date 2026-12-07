@@ -313,9 +313,10 @@ test('Ficha: cada gol del rival se le suma como gol en contra al portero (solo a
   const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!
   expect(sheet.body.score_us).toBe(1)
   expect(sheet.body.score_them).toBe(1)
+  // Con el reloj recién iniciado, las jugadas quedan en el minuto 1 del 1.er tiempo
   expect(sheet.body.actions).toEqual([
-    { stat_code: 'goal_conceded', player_id: 18, value: 1 },
-    { stat_code: 'goal', player_id: 15, value: 1 },
+    { stat_code: 'goal_conceded', player_id: 18, value: 1, minute: 1, period: 1 },
+    { stat_code: 'goal', player_id: 15, value: 1, minute: 1, period: 1 },
   ])
 })
 

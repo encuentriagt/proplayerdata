@@ -6,7 +6,7 @@ import { useOrg } from '../../lib/org'
 import { usePcMutation, useRoster } from '../../lib/queries'
 import { ApiError } from '../../lib/api'
 import {
-  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, clockSeconds, mmss, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, statLabel, rivalScore, saveDraft, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
+  CONCEDED, applyAttendanceStarters, clearDraft, emptyRow, goalkeeperFor, isGoalkeeper, isTied, kickCount, kickMinus, kickPlus, loadDraft, matchLength, clockMinute, clockSeconds, mmss, onFieldAt, playTimes, saveSub, savedSubs, subError, shootoutUs, statLabel, rivalScore, saveDraft, setPlayMinute, sheetFromEvent, statCount, subWarnings, tapMinus, tapPlus, toPayload, visibleStatTypes, wentOutBefore, withMinutes,
   type LineupRow, type SheetState,
 } from '../../lib/matchSheet'
 import { fmt } from '../../lib/dates'
@@ -61,6 +61,10 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const live = !event.is_draft && event.status !== 'cancelled' && !event.result_published_at
   // Con el reloj en marcha, el minuto de los cambios y la duración salen del reloj (no se escriben).
   const clockOn = live && clock.starts.length > 0 && !!sport.period_minutes
+  const playAt = () => {
+    const c = clockMinute(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now())
+    return c ? { minute: c.minute, period: c.period } : { minute: null, period: null }
+  }
   const liveMinute = () => clockMinute(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now())?.minute ?? null
   const withMinuteAt = (s: SheetState, i: number, minute: number | null): SheetState => ({ ...s, subs: s.subs.map((y, j) => (j === i ? { ...y, minute } : y)) })
   /**
@@ -243,11 +247,14 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const [pendingCards, setPendingCards] = useState<PendingCard[]>([])
   const plus = (id: number, code: string) => {
     if ((allStatTypes.find((t) => t.code === code)?.scores ?? 0) > 0) setLastScorer(id)
+    // Minuto del cronómetro (22:40 → 23) y tiempo; con el reloj detenido, donde quedó. Sin reloj: sin minuto.
+    const at = playAt()
     const card = CARD_COLOR[code]
     if (card && live && matchStarted) {
-      setPendingCards((c) => [...c, { key: `${id}-${code}-${Date.now()}`, player_id: id, card, minute: clockOn ? liveMinute() : null }])
+      // El aviso lleva el mismo minuto que la jugada (coincide con «Minuto a minuto» de la App).
+      setPendingCards((c) => [...c, { key: `${id}-${code}-${Date.now()}`, player_id: id, card, minute: at.minute }])
     }
-    update((s) => tapPlus(s, id, code, allStatTypes))
+    update((s) => tapPlus(s, id, code, allStatTypes, at))
   }
   const minus = (id: number, code: string) => {
     // Si se quita la tarjeta, se quita también su aviso pendiente (el más reciente de ese jugador y color).
@@ -326,7 +333,7 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
           <ScoreAuto label="Nosotros" value={state.score_us} />
           <span className="num mt-10 text-3xl text-muted" aria-hidden>–</span>
           <ScoreInput label={event.opponent_name || 'Rival'} value={state.score_them}
-            onStep={(d) => update((s) => rivalScore(s, d, allStatTypes, sport.positions))} />
+            onStep={(d) => update((s) => rivalScore(s, d, allStatTypes, sport.positions, playAt()))} />
         </div>
         <p className="mt-3 text-center text-xs text-muted">
           El marcador de su equipo se suma solo con los goles que marque a sus jugadores.
@@ -518,6 +525,12 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
             </>
           )}
         </section>
+      )}
+
+      {/* Minuto a minuto: cada jugada con su minuto (del cronómetro); se puede corregir o dejar vacío. */}
+      {state.stats.length > 0 && (
+        <PlaysList stats={state.stats} statTypes={allStatTypes} rosterById={rosterById}
+          onMinute={(i, m) => update((s) => setPlayMinute(s, i, m))} />
       )}
 
       {/* Cambios: «Sale» solo quien está en la cancha; «Entra», el resto. Los minutos se calculan solos. */}
@@ -838,6 +851,43 @@ function sheetKey(s: SheetState): string {
     lineup: [...p.lineup].sort((a, b) => a.player_id - b.player_id),
     actions: p.actions.map((a) => JSON.stringify(a)).sort(),
   })
+}
+
+/**
+ * «Minuto a minuto» de la ficha: jugadas ordenadas por minuto (sin minuto, al final). Tocar el minuto permite
+ * corregirlo o borrarlo. El «−» de cada jugador quita su última jugada de ese tipo (con su minuto).
+ */
+function PlaysList({ stats, statTypes, rosterById, onMinute }: {
+  stats: SheetState['stats']; statTypes: { code: string; name: string }[]; rosterById: Map<number, RosterEntry>
+  onMinute: (index: number, minute: number | null) => void
+}) {
+  const rows = stats.map((t, i) => ({ t, i }))
+    .sort((a, b) => (a.t.minute ?? Infinity) - (b.t.minute ?? Infinity) || a.i - b.i)
+  const nameOf = (code: string) => { const t = statTypes.find((x) => x.code === code); return t ? statLabel(t) : code }
+  return (
+    <section aria-labelledby="plays-h" className="card p-4">
+      <h2 id="plays-h" className="title mb-1 text-xl">Minuto a minuto</h2>
+      <p className="mb-3 text-sm text-muted">El minuto sale del cronómetro. Si quedó mal, corríjalo o déjelo vacío.</p>
+      <ul className="divide-y divide-line">
+        {rows.map(({ t, i }) => {
+          const player = rosterById.get(t.player_id)?.full_name ?? 'Jugador'
+          const label = `${nameOf(t.stat_code)} de ${player}`
+          return (
+            <li key={i} className="flex items-center gap-3 py-2">
+              <label className="flex shrink-0 items-center gap-1">
+                <input type="number" inputMode="numeric" min={0} max={300} className="input w-20 text-center" placeholder="—"
+                  aria-label={`Minuto: ${label}`} value={t.minute ?? ''}
+                  onChange={(e) => onMinute(i, e.target.value === '' ? null : Math.min(300, Math.max(0, Math.round(Number(e.target.value)))))} />
+                <span aria-hidden className="text-muted">'</span>
+              </label>
+              {CARD_COLOR[t.stat_code] && <CardIcon color={CARD_COLOR[t.stat_code]} />}
+              <span className="min-w-0 flex-1 truncate text-sm"><strong>{nameOf(t.stat_code)}</strong> · {player}{t.value > 1 ? ` (×${t.value})` : ''}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
 }
 
 interface PendingCard { key: string; player_id: number; card: 'yellow' | 'red'; minute: number | null; sent?: boolean }

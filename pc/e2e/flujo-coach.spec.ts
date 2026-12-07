@@ -115,13 +115,20 @@ test('login → equipo → crear partido → convocar → ficha → publicar', a
   })
   // Al publicar se borra el borrador local
   expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('ppd.pc.sheet.colegio-demo.')))).toBe(false)
-  // Ya publicado: un solo botón «Guardar y publicar resultado del partido» (no hay borrador)
-  const publicar = page.getByRole('button', { name: 'Guardar y publicar resultado del partido' })
-  await expect(publicar).toBeVisible()
+  // Ya publicado: un solo botón «Enviar corrección» (no hay borrador), deshabilitado hasta que cambie algo
+  const corregir = page.getByRole('button', { name: 'Enviar corrección' })
+  await expect(corregir).toBeDisabled()
+  await expect(page.getByText('Resultado publicado. Si cambia algo de la ficha o de la evaluación, se habilita «Enviar corrección».')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Guardar borrador' })).toHaveCount(0)
-  await publicar.click()
+  await page.getByRole('button', { name: 'Sumar a Liceo Norte' }).click()
+  await expect(corregir).toBeEnabled()
+  // Deshacer el cambio lo vuelve a deshabilitar
+  await page.getByRole('button', { name: 'Restar a Liceo Norte' }).click()
+  await expect(corregir).toBeDisabled()
+  await page.getByRole('button', { name: 'Sumar a Liceo Norte' }).click()
+  await corregir.click()
   await expect(page.getByText('Si cambió el marcador, se avisará a los padres.')).toBeVisible()
-  await page.getByRole('dialog').getByRole('button', { name: 'Guardar y publicar', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Enviar corrección', exact: true }).click()
   await expect(page.getByText('Ficha corregida y publicada.')).toBeVisible()
   // La ficha usa el catálogo que trae el evento: no pide el equipo
   expect(api.calls.some((c) => c.path.endsWith('/teams/1') && c.method === 'GET' && c.headers.referer?.includes('/eventos/'))).toBe(false)

@@ -101,7 +101,7 @@ test('Ficha: al terminar el partido, evaluación de 1 a 10 por jugador (Táctica
   await expect(page.getByRole('button', { name: 'Guardar corrección' })).toHaveCount(0)
   // Publicado: «Enviar corrección» se habilita al cambiar la evaluación
   await page.getByRole('button', { name: 'Enviar corrección' }).click()
-  await expect(page.getByRole('dialog')).toContainText('La evaluación del partido se publica en la App.')
+  await expect(page.getByRole('dialog')).toContainText('si cambia una ya avisada, sus padres reciben «Se actualizó la evaluación».')
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar corrección', exact: true }).click()
   await expect.poll(() => api.calls.find((c) => c.method === 'PUT' && c.path.endsWith('/player-ratings'))?.body).toEqual({ ratings: [
     { player_id: 15, tactics: 8, attitude: 10, speed: null, technique: null, physical: 7 },

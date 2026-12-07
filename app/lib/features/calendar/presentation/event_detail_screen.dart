@@ -494,8 +494,7 @@ class _ChildData extends StatelessWidget {
           for (final t in d.timeline)
             _TimelineRow(entry: t, sportCode: sportCode),
         ],
-        if (d.rating != null)
-          _MatchRating(rating: d.rating!, sportCode: sportCode),
+        if (d.rating != null) _MatchRating(rating: d.rating!),
         if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -561,61 +560,22 @@ class _TimelineRow extends StatelessWidget {
   }
 }
 
-/// «Evaluación del partido»: radar de 5 ejes (0–10) y cada valor en número.
+/// «Evaluación del partido»: igual que en la maqueta v3 (radar y barras),
+/// escala 1 a 10.
 class _MatchRating extends StatelessWidget {
-  const _MatchRating({required this.rating, this.sportCode});
+  const _MatchRating({required this.rating});
 
   final MatchRating rating;
-  final String? sportCode;
 
   @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final color = sportCode == null
-        ? PpdColors.greenText
-        : sportPalette(sportCode!).text;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 16),
-        Text(
-          'Evaluación del partido',
-          style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        Center(
-          child: RadarChart(
-            values: rating.axes,
-            color: color,
-            max: 10,
-            size: 300,
-            title: 'Evaluación del partido',
-          ),
-        ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (name, value) in rating.axes)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: PpdColors.paper,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  value == null ? '$name —' : '$name $value/10',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: EvaluationPanel(
+      title: 'Evaluación del partido',
+      max: 10,
+      values: rating.axes,
+    ),
+  );
 }
 
 class _Field extends StatelessWidget {

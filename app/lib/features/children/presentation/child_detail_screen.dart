@@ -280,23 +280,13 @@ class _EvaluationState extends ConsumerState<_Evaluation> {
     if (sports.length == 1 && (attributes == null || attributes.isEmpty)) {
       return const SizedBox.shrink();
     }
-    final palette = sportPalette(sport.code);
     final updated = eval.value?.updatedAt == null
         ? null
         : GuatemalaTime.parse(eval.value!.updatedAt!);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'EVALUACIÓN DEL COACH',
-            style: PpdType.label(color: PpdColors.muted),
-          ),
-          if (sports.length > 1) ...[
-            const SizedBox(height: 8),
-            Wrap(
+    final chips = sports.length > 1
+        ? Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
               spacing: 8,
               children: [
                 for (var i = 0; i < sports.length; i++)
@@ -307,35 +297,51 @@ class _EvaluationState extends ConsumerState<_Evaluation> {
                   ),
               ],
             ),
-          ],
-          const SizedBox(height: 4),
-          switch (eval) {
-            AsyncData() when attributes != null && attributes.isNotEmpty =>
-              Center(
-                child: RadarChart(
-                  color: palette.text,
-                  values: [for (final a in attributes) (a.name, a.value)],
-                ),
-              ),
-            AsyncData() => const Padding(
+          )
+        : null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+      child: switch (eval) {
+        AsyncData() when attributes != null && attributes.isNotEmpty =>
+          EvaluationPanel(
+            title: 'Evaluación del coach',
+            max: 100,
+            values: [for (final a in attributes) (a.name, a.value)],
+            header: chips,
+            footer: updated == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Actualizada el ${GuatemalaTime.shortDate(updated)}',
+                      style: const TextStyle(
+                        color: PpdColors.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+          ),
+        AsyncData() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'EVALUACIÓN DEL COACH',
+              style: PpdType.headline(22, italic: false),
+            ),
+            ?chips,
+            const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Text('El coach todavía no ha hecho esta evaluación.'),
             ),
-            AsyncError() => const SizedBox.shrink(),
-            _ => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          },
-          if (attributes != null && updated != null)
-            Center(
-              child: Text(
-                'Actualizada el ${GuatemalaTime.shortDate(updated)}',
-                style: const TextStyle(color: PpdColors.muted, fontSize: 12),
-              ),
-            ),
-        ],
-      ),
+          ],
+        ),
+        AsyncError() => const SizedBox.shrink(),
+        _ => const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      },
     );
   }
 }

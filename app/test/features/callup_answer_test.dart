@@ -373,7 +373,7 @@ void main() {
       api,
       sharer: (bytes, name) async => shared.add((bytes.length, name)),
     );
-    final button = find.text('Descargar informe PDF');
+    final button = find.text('DESCARGAR INFORME');
     await tester.scrollUntilVisible(
       button,
       200,
@@ -413,6 +413,6 @@ void main() {
 
   testWidgets('sin ficha no se ofrece el informe', (tester) async {
     await _openMatch(tester, _api());
-    expect(find.text('Descargar informe PDF'), findsNothing);
+    expect(find.text('DESCARGAR INFORME'), findsNothing);
   });
 }

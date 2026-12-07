@@ -102,6 +102,15 @@ class EventDetailScreen extends ConsumerWidget {
                 padding: EdgeInsets.all(32),
                 child: Center(child: CircularProgressIndicator()),
               ),
+            // Informe PDF, justo debajo de los datos del partido.
+            for (final id in childIds)
+              _ReportButton(
+                eventId: eventId,
+                childId: id,
+                child: children.where((c) => c.id == id).firstOrNull,
+                showName: childIds.length > 1,
+                event: event,
+              ),
             const SizedBox(height: 16),
             for (final id in childIds)
               _ChildSection(
@@ -246,6 +255,108 @@ class _Header extends StatelessWidget {
             if (e.homeAwayLabel != null)
               _InfoRow(icon: Icons.stadium_outlined, text: e.homeAwayLabel!),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// «DESCARGAR INFORME DEL PARTIDO»: tarjeta de tinta con el ícono en oro.
+/// Solo si el partido terminó y el coach llenó la ficha de ese hijo.
+class _ReportButton extends ConsumerWidget {
+  const _ReportButton({
+    required this.eventId,
+    required this.childId,
+    required this.child,
+    required this.showName,
+    this.event,
+  });
+
+  final int eventId;
+  final int childId;
+  final Child? child;
+  final bool showName;
+  final CalendarEvent? event;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Con error (p. ej. fuera del plan) no hay botón: lo explica la ficha.
+    final d = switch (ref.watch(
+      childEventProvider((childId: childId, eventId: eventId)),
+    )) {
+      AsyncData(:final value) => value,
+      _ => null,
+    };
+    if (d == null || !canDownloadMatchReport(d)) return const SizedBox.shrink();
+    final name = child?.firstName;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Semantics(
+        button: true,
+        label: showName && name != null
+            ? 'Descargar informe del partido de $name en PDF'
+            : 'Descargar informe del partido en PDF',
+        excludeSemantics: true,
+        child: Material(
+          color: PpdColors.ink,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MatchReportScreen(
+                  childId: childId,
+                  eventId: eventId,
+                  preview: event,
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: const BoxDecoration(
+                      color: PpdColors.gold,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.picture_as_pdf,
+                      color: PpdColors.ink,
+                      size: 26,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'DESCARGAR INFORME',
+                          style: PpdType.headline(24, color: Colors.white),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          [
+                            'Todo el partido en PDF',
+                            if (showName && name != null) name,
+                          ].join(' · '),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: .7),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.download_rounded, color: PpdColors.gold),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -504,26 +615,6 @@ class _ChildData extends StatelessWidget {
             _TimelineRow(entry: t, sportCode: sportCode),
         ],
         if (d.rating != null) _MatchRating(rating: d.rating!),
-        if (canDownloadMatchReport(d))
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-              ),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => MatchReportScreen(
-                    childId: childId,
-                    eventId: d.event.id,
-                    preview: event,
-                  ),
-                ),
-              ),
-              icon: const Icon(Icons.picture_as_pdf_outlined),
-              label: const Text('Descargar informe PDF'),
-            ),
-          ),
         if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
           Padding(
             padding: const EdgeInsets.only(top: 8),

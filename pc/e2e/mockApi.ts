@@ -321,7 +321,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       e.actions.push(sub)
       return ok(route, { substitution: { id: sub.id, out_player_id: body.out_player_id, in_player_id: body.in_player_id, minute: body.minute }, notified: 2, minutes_out: body.minute - (since.get(body.out_player_id) ?? 0) }, 201)
     }
-    const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish|live-score|lineup-notify|player-ratings))?$/)
+    const m = pc.match(/^events\/(\d+)(?:\/(callups|attendance|match-sheet|publish|live-score|live-card|lineup-notify|player-ratings))?$/)
     if (m) {
       const e = events[Number(m[1])]
       if (!e) return ok(route, null, 404)
@@ -379,6 +379,11 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
           if (a.lineup_pending) { notified++; a.lineup_pending = false; a.lineup_notified_at = '2026-11-29T09:30:00-06:00'; a.lineup_sent = a.is_starter } else unchanged++
         }
         return ok(route, { notified, unchanged, notified_at: '2026-11-29T09:30:00-06:00' })
+      }
+      // v1.37: aviso de tarjeta a los padres del jugador
+      if (m[2] === 'live-card') {
+        if (e.is_draft || e.status === 'cancelled' || e.result_published_at) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'live_not_allowed', message: 'Solo en partidos publicados y sin resultado final.' } }) })
+        return ok(route, { notified: 2 })
       }
       if (m[2] === 'live-score') {
         if (e.is_draft || e.status === 'cancelled' || e.result_published_at) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'live_not_allowed', message: 'El marcador en vivo solo se puede notificar en partidos publicados y sin resultado final.' } }) })

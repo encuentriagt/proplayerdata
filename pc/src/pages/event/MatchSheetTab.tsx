@@ -63,12 +63,16 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const clockOn = live && clock.starts.length > 0 && !!sport.period_minutes
   const liveMinute = () => clockMinute(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now())?.minute ?? null
   const withMinuteAt = (s: SheetState, i: number, minute: number | null): SheetState => ({ ...s, subs: s.subs.map((y, j) => (j === i ? { ...y, minute } : y)) })
-  /** «Fin del partido» / «Publicar resultado»: con reloj, la duración es la del reloj (al menos la reglamentaria). */
+  /**
+   * Duración del partido = lo que marca el cronómetro, redondeado al minuto más cercano (pedido del dueño:
+   * 45:20 → 45', 45:50 → 46'). Ya no se usa la reglamentaria (90') si el reloj marcó menos.
+   */
+  const clockDuration = () => clock.starts.length > 0 && sport.period_minutes
+    ? Math.round((clockSeconds(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now()) ?? 0) / 60)
+    : null
   const openFinish = () => {
-    if (clockOn) {
-      const played = Math.floor((clockSeconds(clock.starts, sport.period_minutes, clock.pausedAt ?? Date.now()) ?? 0) / 60)
-      update((s) => withMinutes({ ...s, duration: Math.max(matchLength(sport) ?? 0, played) || s.duration }))
-    }
+    const d = clockOn ? clockDuration() : null
+    if (d !== null) update((s) => withMinutes({ ...s, duration: d }))
     save.reset()
     setConfirmPublish(true)
   }
@@ -126,7 +130,14 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
   const matchStarted = clockUsed || (!sport.period_minutes && !!event.starts_at && Date.now() >= Date.parse(event.starts_at))
   // Marcador y estadísticas: solo con el partido iniciado (o ya terminado/publicado, para corregir).
   const scoringLocked = !(published || ended || matchStarted)
-  const matchOver = published || ended || (clockUsed ? clockStopped : Date.now() >= scheduledEnd)
+  // Sin partido iniciado no hay ficha: con reloj, solo al finalizarlo (no basta que pase la hora programada).
+  // Deportes sin reloj (p. ej. voleibol): después de la hora de inicio + la duración reglamentaria.
+  const matchOver = published || ended || (sport.period_minutes ? clockStopped : Date.now() >= scheduledEnd)
+  // Con el reloj ya detenido (al volver a entrar o al corregir), la duración es la del reloj.
+  const stoppedDuration = clockStopped ? clockDuration() : null
+  useEffect(() => {
+    if (stoppedDuration !== null) setState((s) => (s.duration === stoppedDuration ? s : { ...s, duration: stoppedDuration }))
+  }, [stoppedDuration])
   const save = usePcMutation<boolean, PcEvent & { warnings: string[] }>({
     method: 'PUT', path: `events/${event.id}/match-sheet`, idempotent: true,
     // Si el partido se ganó o perdió por default, se conserva al corregir (sin `forfeit` la API lo borra).
@@ -629,7 +640,9 @@ function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEnt
         </div>
         {!matchOver && (
           <p className="mx-auto mt-1.5 max-w-6xl text-center text-xs text-muted lg:text-right">
-            {clockUsed ? 'Se habilitan al terminar el partido: toque «Finalizar partido» (abajo) para detener el reloj.' : 'Se habilitan cuando termine el partido.'}
+            {sport.period_minutes
+              ? (clockUsed ? 'Se habilitan al terminar el partido: toque «Finalizar partido» (abajo) para detener el reloj.' : 'Sin partido iniciado no hay ficha: toque «Iniciar partido» en el reloj y, al terminar, «Finalizar partido».')
+              : 'Se habilitan cuando termine el partido.'}
           </p>
         )}
       </div>

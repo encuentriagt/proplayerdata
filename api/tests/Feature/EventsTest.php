@@ -370,9 +370,12 @@ class EventsTest extends TestCase
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['physical' => 6] + $r]])->assertOk();
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['physical' => 7] + $r]])->assertOk();
         $n = UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->get();
-        $this->assertSame(['Ana ya tiene su evaluación del partido vs Liceo Norte'], $n->pluck('title')->all());
+        $this->assertSame(['Ana ya tiene su evaluación del partido vs Liceo Norte', 'Se actualizó la evaluación de Ana del partido vs Liceo Norte'], $n->pluck('title')->all());
         $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$id}")->assertOk()
             ->assertJsonPath('data.rating', ['tactics' => 8, 'attitude' => 9, 'speed' => 7, 'technique' => 8, 'physical' => 7]);
+        // Guardar la misma evaluación no avisa de nuevo.
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['physical' => 7] + $r]])->assertOk();
+        $this->assertSame(2, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
         // Quien no viene queda sin evaluación.
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => []])->assertOk()->assertJsonPath('data.count', 0);
         $this->as($coach)->getJson($url)->assertJsonPath('data.player_ratings', []);
@@ -444,6 +447,31 @@ class EventsTest extends TestCase
         $this->as($coach)->putJson("$url/match-sheet", ['score_us' => 1, 'score_them' => 0, 'duration_minutes' => 50, 'actions' => [],
             'lineup' => [['player_id' => $ana->id, 'is_starter' => true, 'minutes_played' => 45]]])->assertOk();
         $this->as($coach)->getJson($url)->assertJsonPath('data.duration_minutes', 50);
+    }
+
+    public function test_correccion_de_ficha_avisa_solo_a_los_afectados(): void
+    {
+        ['coach' => $coach, 'team' => $team, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa, 'org' => $org] = $this->setupTeam();
+        $mama = $this->guardian('mama@x.test');
+        GuardianPlayer::create(['user_id' => $mama->id, 'player_id' => $beto->id, 'verified_at' => now()]);
+        $id = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'match', 'starts_at' => now()->addHour()->toDateTimeString(),
+            'opponent_name' => 'Liceo Norte', 'publish' => true, 'callups' => [['player_id' => $ana->id], ['player_id' => $beto->id]]])->json('data.id');
+        $sheet = fn (array $anaActions, int $anaMin) => ['score_us' => 1, 'score_them' => 0, 'publish' => true,
+            'lineup' => [['player_id' => $ana->id, 'is_starter' => true, 'minutes_played' => $anaMin], ['player_id' => $beto->id, 'is_starter' => true, 'minutes_played' => 90]],
+            'actions' => array_merge([['stat_code' => 'goal', 'player_id' => $beto->id]], $anaActions)];
+        $res = fn ($u) => UserNotification::where('user_id', $u->id)->where('kind', 'match_result');
+        $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", $sheet([], 90))->assertOk();
+        $this->assertSame([1, 1], [$res($papa)->count(), $res($mama)->count()]);
+
+        // Misma ficha: nadie. Tarjeta y minutos a Ana: solo a su papá.
+        $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", $sheet([], 90))->assertOk();
+        $this->assertSame([1, 1], [$res($papa)->count(), $res($mama)->count()]);
+        $this->as($coach)->putJson($this->base."/events/{$id}/match-sheet", $sheet([['stat_code' => 'yellow_card', 'player_id' => $ana->id]], 45))->assertOk();
+        $this->assertSame([2, 1], [$res($papa)->count(), $res($mama)->count()]);
+        $last = $res($papa)->latest('id')->first();
+        $this->assertStringStartsWith('Ficha corregida: ', $last->title);
+        $this->assertSame('Se corrigió la ficha de Ana vs Liceo Norte: 1 tarjeta amarilla, jugó 45 minutos.', $last->body);
+        $this->assertSame('true', $last->data['corrected']);
     }
 
     public function test_asistencia_lesion_quitar_y_avisos(): void

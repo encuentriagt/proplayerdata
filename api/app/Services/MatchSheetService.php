@@ -84,6 +84,7 @@ final class MatchSheetService
         $publish = (bool) ($data['publish'] ?? false) || $event->result_published_at !== null;
         $oldScore = [$event->score_us, $event->score_them, $event->shootout_us, $event->shootout_them, $event->forfeit];
         $firstPublish = $publish && ! $event->result_published_at;
+        $before = $event->result_published_at ? $this->playerState($event->id) : null;
 
         DB::transaction(function () use ($event, $data, $lineup, $actions, $statTypes, $by, $publish, $shootout) {
             $locked = Event::whereKey($event->id)->lockForUpdate()->first();
@@ -163,6 +164,38 @@ final class MatchSheetService
             'warnings' => $warnings,
             'first_publish' => $firstPublish,
             'score_changed' => $publish && ! $firstPublish && $oldScore !== [$event->score_us, $event->score_them, $event->shootout_us, $event->shootout_them, $event->forfeit],
+            // Corrección de una ficha ya publicada: jugadores con algo distinto (estadísticas, minutos, titular, cambios).
+            'changed_players' => $before === null ? [] : $this->changedPlayers($before, $this->playerState($event->id)),
         ];
+    }
+
+    /** Lo que ve el padre de cada jugador en la ficha: titular, minutos, estadísticas y entradas/salidas. */
+    private function playerState(int $eventId): array
+    {
+        $st = [];
+        foreach (MatchLineup::where('event_id', $eventId)->get() as $l) {
+            $st[(int) $l->player_id]['lineup'] = [(bool) $l->is_starter, $l->minutes_played === null ? null : (int) $l->minutes_played];
+        }
+        foreach (PlayerEventStat::where('event_id', $eventId)->get() as $s) {
+            $stats = array_filter((array) $s->stats);
+            ksort($stats);
+            $st[(int) $s->player_id]['stats'] = $stats;
+        }
+        foreach (MatchAction::where('event_id', $eventId)->where('type', 'sub_in')->orderBy('minute')->get() as $a) {
+            $st[(int) $a->player_id]['subs'][] = 'in:'.$a->minute;
+            if ($a->related_player_id) {
+                $st[(int) $a->related_player_id]['subs'][] = 'out:'.$a->minute;
+            }
+        }
+
+        return $st;
+    }
+
+    private function changedPlayers(array $before, array $after): array
+    {
+        $ids = array_unique(array_merge(array_keys($before), array_keys($after)));
+        $norm = fn ($x) => ['lineup' => $x['lineup'] ?? null, 'stats' => $x['stats'] ?? [], 'subs' => $x['subs'] ?? []];
+
+        return array_values(array_filter($ids, fn ($id) => $norm($before[$id] ?? []) !== $norm($after[$id] ?? [])));
     }
 }

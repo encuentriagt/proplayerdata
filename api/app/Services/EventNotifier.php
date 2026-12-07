@@ -184,7 +184,7 @@ final class EventNotifier
     }
 
     /** «Ana ya tiene su evaluación del partido vs Liceo Norte» (una vez por niño y partido). */
-    public function ratingAvailable(Event $event, array $playerIds): int
+    public function ratingAvailable(Event $event, array $playerIds, bool $updated = false): int
     {
         if ($this->seasonClosed($event)) {
             return 0;
@@ -194,8 +194,9 @@ final class EventNotifier
         $sent = 0;
         foreach (Player::whereIn('id', $playerIds)->get() as $p) {
             $sent += $this->notifications->notify(
-                $this->guardiansOf([$p->id]), 'player_rating', "event:{$event->id}:rating:{$p->id}",
-                "{$p->first_name} ya tiene su evaluación del partido vs {$rival}", "{$event->team->name} vs {$rival}",
+                $this->guardiansOf([$p->id]), 'player_rating', "event:{$event->id}:rating:{$p->id}".($updated ? ':'.now()->format('YmdHisu') : ''),
+                $updated ? "Se actualizó la evaluación de {$p->first_name} del partido vs {$rival}" : "{$p->first_name} ya tiene su evaluación del partido vs {$rival}",
+                "{$event->team->name} vs {$rival}",
                 ['event_id' => $event->id, 'team_id' => $event->team_id, 'player_id' => $p->id, 'child_name' => $p->first_name],
                 $event->organization_id, $p->id,
             );
@@ -377,19 +378,12 @@ final class EventNotifier
         foreach (Player::whereIn('id', $this->activeRoster($event))->get() as $player) {
             $line = $headline.'.';
             if ($s = $stats->get($player->id)) {
-                $parts = [];
-                foreach ((array) $s->stats as $code => $n) {
-                    if ($n > 0 && isset($names[$code])) {
-                        $parts[] = $n.' '.mb_strtolower($names[$code]);
-                    }
-                }
-                // Duración real (cronómetro / ficha); si no hay, la reglamentaria.
-                $full = $event->duration_minutes ?: ($event->team->sport->periods && $event->team->sport->period_minutes ? $event->team->sport->periods * $event->team->sport->period_minutes : null);
+                [$parts, $mins] = $this->childDetail($event, $s, $names);
                 if ($parts) {
                     $line .= ' '.$player->first_name.': '.implode(', ', $parts).'.';
                 }
-                if ($s->minutes_played) {
-                    $line .= ' '.$player->first_name.($full && $s->minutes_played >= $full ? " jugó todo el partido ({$s->minutes_played}')." : " jugó {$s->minutes_played} minutos.");
+                if ($mins) {
+                    $line .= ' '.$player->first_name.' '.$mins.'.';
                 } elseif (! $parts) {
                     $line .= ' '.$player->first_name.' jugó.';
                 }
@@ -406,6 +400,54 @@ final class EventNotifier
                 $player->id,
             );
         }
+    }
+
+    /** Estadísticas («1 tarjeta amarilla») y minutos («jugó 45 minutos» / «jugó todo el partido (90')») de un niño. */
+    private function childDetail(Event $event, PlayerEventStat $s, $names): array
+    {
+        $parts = [];
+        foreach ((array) $s->stats as $code => $n) {
+            if ($n > 0 && isset($names[$code])) {
+                $parts[] = $n.' '.mb_strtolower($names[$code]);
+            }
+        }
+        // Duración real (cronómetro / ficha); si no hay, la reglamentaria.
+        $full = $event->duration_minutes ?: ($event->team->sport->periods && $event->team->sport->period_minutes ? $event->team->sport->periods * $event->team->sport->period_minutes : null);
+        $mins = $s->minutes_played ? ($full && $s->minutes_played >= $full ? "jugó todo el partido ({$s->minutes_played}')" : "jugó {$s->minutes_played} minutos") : null;
+
+        return [$parts, $mins];
+    }
+
+    /**
+     * Corrección de una ficha publicada sin cambio de marcador: aviso solo a los padres de los niños con cambios.
+     * «Se corrigió la ficha de Ana vs Liceo Norte: 1 tarjeta amarilla, jugó 45 minutos.»
+     */
+    public function sheetCorrected(Event $event, array $playerIds): int
+    {
+        if ($this->seasonClosed($event)) {
+            return 0;
+        }
+        $event->loadMissing('team.sport');
+        $names = SportStatType::where('sport_id', $event->team->sport_id)->pluck('name', 'code');
+        $stats = PlayerEventStat::where('event_id', $event->id)->whereIn('player_id', $playerIds)->get()->keyBy('player_id');
+        $rival = $event->opponent_name ?: 'el rival';
+        $sent = 0;
+        foreach (Player::whereIn('id', $playerIds)->get() as $p) {
+            $detail = [];
+            if ($s = $stats->get($p->id)) {
+                [$parts, $mins] = $this->childDetail($event, $s, $names);
+                $detail = array_merge($parts, $mins ? [$mins] : []);
+            }
+            $body = "Se corrigió la ficha de {$p->first_name} vs {$rival}: ".($detail ? implode(', ', $detail) : 'ya no registra participación').'.';
+            $sent += $this->notifications->notify(
+                $this->guardiansOf([$p->id]), 'match_result', "event:{$event->id}:sheetfix:{$p->id}:".now()->format('YmdHisu'),
+                'Ficha corregida: '.$event->displayTitle(), $body,
+                ['event_id' => $event->id, 'player_id' => $p->id, 'team_id' => $event->team_id, 'corrected' => 'true'],
+                $event->organization_id, $p->id,
+            );
+        }
+
+        return $sent;
     }
 
     /**

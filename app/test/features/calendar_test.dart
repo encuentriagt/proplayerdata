@@ -263,7 +263,12 @@ void main() {
 
     expect(find.text('Colegio A · Soccer · Sub-12'), findsOneWidget);
     expect(find.text('2 – 1'), findsOneWidget);
-    // Ana
+    // Ana (debajo de «Compartir resultado» e «Informe»).
+    await tester.scrollUntilVisible(
+      find.text('Tanda 4 – 3 · Cobró 1, anotó 1'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Convocado · Asistencia confirmada'), findsOneWidget);
     expect(find.text('Titular · 60 minutos'), findsOneWidget);
     expect(find.text('Goles'), findsOneWidget);

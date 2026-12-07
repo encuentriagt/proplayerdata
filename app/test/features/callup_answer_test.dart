@@ -4,7 +4,10 @@ import 'package:app/app.dart';
 import 'package:app/core/push/push_service.dart';
 import 'package:app/core/widgets/radar_chart.dart';
 import 'package:app/features/calendar/report/match_report_screen.dart';
-import 'package:app/features/calendar/share/share_screen.dart';
+import 'package:app/features/calendar/share/share_targets.dart';
+
+import 'dart:typed_data';
+
 import 'package:app/features/calendar/presentation/stat_icon.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -119,7 +122,7 @@ Future<void> _openMatch(
   FakeApi api, {
   bool home = false,
   ReportSharer? sharer,
-  ImageSharer? imageSharer,
+  ShareTargets? targets,
 }) async {
   FlutterSecureStorage.setMockInitialValues({
     'ppd.token': 'tok',
@@ -145,8 +148,7 @@ Future<void> _openMatch(
         FakePhotoStore().providerOverride,
         FakeLinkSource().providerOverride,
         if (sharer != null) reportSharerProvider.overrideWithValue(sharer),
-        if (imageSharer != null)
-          imageSharerProvider.overrideWithValue(imageSharer),
+        if (targets != null) shareTargetsProvider.overrideWithValue(targets),
       ],
       child: const PpdApp(),
     ),
@@ -420,10 +422,10 @@ void main() {
     expect(find.text('DESCARGAR INFORME'), findsNothing);
   });
 
-  testWidgets('partido con resultado: comparte la imagen para redes', (
+  testWidgets('partido con resultado: botón animado y hoja para compartir', (
     tester,
   ) async {
-    final shared = <(int, String)>[];
+    final targets = _FakeTargets();
     await _openMatch(
       tester,
       _api(
@@ -432,35 +434,61 @@ void main() {
           'score_us': 2,
           'score_them': 1,
           'attendance': {'status': 'present'},
+          'child_played': {'is_starter': true, 'minutes_played': 40},
+          'child_stats': [
+            {'code': 'goal', 'name': 'Gol', 'value': 2},
+          ],
         },
       ),
-      imageSharer: (png, name) async => shared.add((png.length, name)),
+      targets: targets,
     );
-    final button = find.text('COMPARTIR');
-    await tester.scrollUntilVisible(
-      button,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(button);
+    // Justo debajo del marcador, con la línea según lo que hizo.
+    expect(find.text('COMPARTIR RESULTADO'), findsOneWidget);
+    expect(find.text('Que todos vean los 2 goles de Ana'), findsOneWidget);
+    await tester.tap(find.text('COMPARTIR RESULTADO'));
     await tester.pumpAndSettle();
-    await tester.tap(button);
+    expect(find.text('EL PARTIDO DE ANA'), findsOneWidget);
+    expect(find.text('Historia 9:16'), findsOneWidget);
+    await tester.tap(find.text('Publicación 4:5'));
     await tester.pumpAndSettle();
-    expect(find.text('Compartir en redes'), findsOneWidget);
-    // Por defecto solo el nombre (sin apellido).
-    expect(find.text('ANA'), findsOneWidget);
-    expect(find.text('¡GANARON!'), findsOneWidget);
-    await tester.tap(find.text('Publicación'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Compartir imagen'));
-    for (var i = 0; i < 20 && shared.isEmpty; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pump(const Duration(milliseconds: 50));
+
+    Future<void> waitFor(bool Function() done) async {
+      for (var i = 0; i < 20 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
     }
-    expect(shared, hasLength(1));
-    expect(shared.single.$1, greaterThan(1000));
-    expect(shared.single.$2, 'ProPlayer Ana vs Tigres.png');
+
+    await tester.tap(find.bySemanticsLabel('Compartir en WhatsApp'));
+    await waitFor(() => targets.shared.isNotEmpty);
+    expect(targets.shared.single.$2, 'ProPlayer Ana vs Tigres.png');
+    expect(targets.shared.single.$3, ShareTarget.whatsapp);
+    expect(targets.shared.single.$1, greaterThan(1000));
+
+    await tester.ensureVisible(find.text('Guardar imagen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar imagen'));
+    await waitFor(() => targets.saved.isNotEmpty);
+    expect(targets.saved, hasLength(1));
+    await tester.pump();
+    expect(find.text('Imagen guardada en la galería'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
   });
+}
+
+class _FakeTargets implements ShareTargets {
+  final shared = <(int, String, ShareTarget)>[];
+  final saved = <String>[];
+
+  @override
+  Future<void> share(Uint8List png, String name, ShareTarget target) async =>
+      shared.add((png.length, name, target));
+
+  @override
+  Future<bool> save(Uint8List png, String name) async {
+    saved.add(name);
+    return true;
+  }
 }

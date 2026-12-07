@@ -86,6 +86,7 @@ class _MainShellState extends ConsumerState<MainShell>
           'lineup' ||
           'substitution' ||
           'live_card' ||
+          'player_rating' ||
           'not_called' ||
           'callup_correction' ||
           'match_result' ||

@@ -32,6 +32,7 @@ String? pushRoute(Map<String, String> data) {
     case 'lineup':
     case 'substitution':
     case 'live_card':
+    case 'player_rating':
     case 'not_called':
     case 'callup_correction':
       if (event == null || event.isEmpty) return '/avisos';

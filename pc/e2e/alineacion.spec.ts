@@ -85,6 +85,9 @@ test('Asistencia: en borrador no se avisa la alineación y en entrenos no hay ti
   await page.goto(`/colegio-demo/eventos/${draft}?tab=asistencia`)
   await page.getByRole('group', { name: 'Asistencia de Ana López' }).getByRole('button', { name: 'Asiste', exact: true }).click()
   await page.getByRole('group', { name: 'Titular o suplente: Ana López' }).getByRole('button', { name: 'Titular' }).click()
+  // Partido: sin la asistencia de todos los convocados no se guarda
+  await expect(page.getByRole('button', { name: 'Guardar y publicar asistencia' })).toBeDisabled()
+  await page.getByRole('group', { name: 'Asistencia de Luis Pérez' }).getByRole('button', { name: 'No asiste', exact: true }).click()
   await page.getByRole('button', { name: 'Guardar y publicar asistencia' }).click()
   await expect(page.getByText(/^Asistencia guardada\. Los padres la verán/)).toBeVisible()
   expect(api.calls.some((c) => c.path.endsWith('/lineup-notify'))).toBe(false)

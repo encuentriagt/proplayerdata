@@ -262,14 +262,14 @@ export function goalkeeperFor(s: SheetState, positions: Position[]): number | nu
  * Cambia el marcador del rival. Si el catálogo tiene "Gol en contra", el gol se le suma (o se le quita)
  * al portero que jugó.
  */
-export function rivalScore(s: SheetState, delta: 1 | -1, statTypes: StatType[], positions: Position[]): SheetState {
+export function rivalScore(s: SheetState, delta: 1 | -1, statTypes: StatType[], positions: Position[], at: PlayAt = NO_TIME): SheetState {
   const score_them = Math.min(999, Math.max(0, s.score_them + delta))
   if (score_them === s.score_them) return s
   let next = { ...s, score_them }
   if (!statTypes.some((t) => t.code === CONCEDED)) return next
   if (delta > 0) {
     const gk = goalkeeperFor(s, positions)
-    if (gk !== null) next = { ...next, stats: [...next.stats, { stat_code: CONCEDED, player_id: gk, value: 1, minute: null, period: null }] }
+    if (gk !== null) next = { ...next, stats: [...next.stats, { stat_code: CONCEDED, player_id: gk, value: 1, minute: at.minute, period: at.period }] }
   } else {
     const last = [...next.stats].reverse().find((t) => t.stat_code === CONCEDED)
     if (last) next = tapMinus(next, last.player_id, CONCEDED)
@@ -281,14 +281,27 @@ export function statCount(s: SheetState, playerId: number, code: string): number
   return s.stats.reduce((n, t) => (t.player_id === playerId && t.stat_code === code ? n + t.value : n), 0)
 }
 
-/** + : agrega una acción {stat_code, player_id}. El jugador queda marcado como "jugó". */
-export function tapPlus(s: SheetState, playerId: number, code: string, statTypes?: StatType[]): SheetState {
+/** Minuto y tiempo del cronómetro en que se registra una jugada (null si no hay reloj). */
+export interface PlayAt { minute: number | null; period: number | null }
+export const NO_TIME: PlayAt = { minute: null, period: null }
+
+/** + : agrega una acción {stat_code, player_id, minute, period}. El jugador queda marcado como "jugó". */
+export function tapPlus(s: SheetState, playerId: number, code: string, statTypes?: StatType[], at: PlayAt = NO_TIME): SheetState {
   const row = s.lineup[playerId] ?? emptyRow()
   return withScore({
     ...s,
     lineup: { ...s.lineup, [playerId]: { ...row, played: true } },
-    stats: [...s.stats, { stat_code: code, player_id: playerId, value: 1, minute: null, period: null }],
+    stats: [...s.stats, { stat_code: code, player_id: playerId, value: 1, minute: at.minute, period: at.period }],
   }, statTypes)
+}
+
+/** Corrige el minuto de una jugada ya registrada (índice en `stats`); vacío = sin minuto (y sin tiempo). */
+export function setPlayMinute(s: SheetState, index: number, minute: number | null): SheetState {
+  const t = s.stats[index]
+  if (!t) return s
+  const stats = [...s.stats]
+  stats[index] = { ...t, minute, period: minute === null ? null : t.period }
+  return { ...s, stats }
 }
 
 /** El marcador de nuestro equipo es la suma de lo que anotaron nuestros jugadores. */

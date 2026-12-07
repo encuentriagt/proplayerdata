@@ -16,14 +16,16 @@ test('Tarjetas en vivo: al marcar una tarjeta se puede avisar a los padres del j
     const id = (await r.json()).data.id
     await fetch(`/api/pc/orgs/colegio-demo/events/${id}/attendance`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ records: [{ player_id: 15, status: 'present', is_starter: true }, { player_id: 18, status: 'present', is_starter: true }] }) })
+    // El partido va por 22:40 (1.er tiempo): las jugadas toman el minuto 23
+    await fetch(`/api/__test/clock/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periods: [{ period: 1, started_at: new Date(Date.now() - (22 * 60 + 40) * 1000).toISOString(), paused_at: null }] }) })
     return id
   })
   await page.goto(`/colegio-demo/eventos/${id}?tab=ficha`)
-  await page.getByRole('region', { name: 'Reloj del partido' }).getByRole('button', { name: 'Iniciar partido' }).click()
 
   // Marcar y quitar: el aviso pendiente desaparece
   await page.getByRole('button', { name: 'Agregar Amarilla a Ana López' }).first().click()
-  const aviso = page.getByRole('group', { name: /^Tarjeta amarilla para Ana López \(min\. \d+\)$/ })
+  const aviso = page.getByRole('group', { name: 'Tarjeta amarilla para Ana López (min. 23)' })
   await expect(aviso).toBeVisible()
   await page.getByRole('button', { name: 'Quitar Amarilla a Ana López' }).first().click()
   await expect(aviso).toHaveCount(0)
@@ -33,8 +35,8 @@ test('Tarjetas en vivo: al marcar una tarjeta se puede avisar a los padres del j
   await aviso.getByRole('button', { name: 'Notificar a sus padres' }).click()
   await expect(aviso.getByText('Se avisó a 2 padres.')).toBeVisible()
   const post = api.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/live-card')).at(-1)!
-  expect(post.body).toMatchObject({ player_id: 15, card: 'yellow' })
-  expect(typeof post.body.minute).toBe('number')
+  // El aviso lleva el mismo minuto que la jugada
+  expect(post.body).toEqual({ player_id: 15, card: 'yellow', minute: 23 })
   expect(post.headers['idempotency-key']).toBeTruthy()
   await aviso.getByRole('button', { name: 'Cerrar' }).click()
   await expect(aviso).toHaveCount(0)
@@ -44,4 +46,19 @@ test('Tarjetas en vivo: al marcar una tarjeta se puede avisar a los padres del j
   await page.getByRole('group', { name: /Tarjeta amarilla para Luis Pérez/ }).getByRole('button', { name: 'No avisar' }).click()
   await expect(page.getByRole('group', { name: /Tarjeta amarilla para Luis Pérez/ })).toHaveCount(0)
   expect(api.calls.filter((c) => c.path.endsWith('/live-card')).length).toBe(1)
+
+  // «Minuto a minuto»: la jugada quedó en el 23'; se corrige a 25 (y la de Luis se deja sin minuto)
+  const minAna = page.getByRole('spinbutton', { name: 'Minuto: Amarilla de Ana López' })
+  await expect(minAna).toHaveValue('23')
+  await minAna.fill('25')
+  await page.getByRole('spinbutton', { name: 'Minuto: Amarilla de Luis Pérez' }).fill('')
+
+  await page.getByRole('button', { name: 'Finalizar partido' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Publicar', exact: true }).click()
+  await expect(page.getByText('Resultado publicado. Se avisó a los padres.')).toBeVisible()
+  const sheet = api.calls.filter((c) => c.path.endsWith('/match-sheet')).at(-1)!
+  expect(sheet.body.actions).toEqual(expect.arrayContaining([
+    { stat_code: 'yellow_card', player_id: 15, value: 1, minute: 25, period: 1 },
+    { stat_code: 'yellow_card', player_id: 18, value: 1 },
+  ]))
 })

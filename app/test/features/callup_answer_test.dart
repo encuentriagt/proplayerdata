@@ -4,6 +4,7 @@ import 'package:app/app.dart';
 import 'package:app/core/push/push_service.dart';
 import 'package:app/core/widgets/radar_chart.dart';
 import 'package:app/features/calendar/report/match_report_screen.dart';
+import 'package:app/features/calendar/share/share_screen.dart';
 import 'package:app/features/calendar/presentation/stat_icon.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -118,6 +119,7 @@ Future<void> _openMatch(
   FakeApi api, {
   bool home = false,
   ReportSharer? sharer,
+  ImageSharer? imageSharer,
 }) async {
   FlutterSecureStorage.setMockInitialValues({
     'ppd.token': 'tok',
@@ -143,6 +145,8 @@ Future<void> _openMatch(
         FakePhotoStore().providerOverride,
         FakeLinkSource().providerOverride,
         if (sharer != null) reportSharerProvider.overrideWithValue(sharer),
+        if (imageSharer != null)
+          imageSharerProvider.overrideWithValue(imageSharer),
       ],
       child: const PpdApp(),
     ),
@@ -414,5 +418,49 @@ void main() {
   testWidgets('sin ficha no se ofrece el informe', (tester) async {
     await _openMatch(tester, _api());
     expect(find.text('DESCARGAR INFORME'), findsNothing);
+  });
+
+  testWidgets('partido con resultado: comparte la imagen para redes', (
+    tester,
+  ) async {
+    final shared = <(int, String)>[];
+    await _openMatch(
+      tester,
+      _api(
+        detailExtra: {
+          'status': 'finished',
+          'score_us': 2,
+          'score_them': 1,
+          'attendance': {'status': 'present'},
+        },
+      ),
+      imageSharer: (png, name) async => shared.add((png.length, name)),
+    );
+    final button = find.text('COMPARTIR');
+    await tester.scrollUntilVisible(
+      button,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Compartir en redes'), findsOneWidget);
+    // Por defecto solo el nombre (sin apellido).
+    expect(find.text('ANA'), findsOneWidget);
+    expect(find.text('¡GANARON!'), findsOneWidget);
+    await tester.tap(find.text('Publicación'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Compartir imagen'));
+    for (var i = 0; i < 20 && shared.isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(shared, hasLength(1));
+    expect(shared.single.$1, greaterThan(1000));
+    expect(shared.single.$2, 'ProPlayer Ana vs Tigres.png');
   });
 }

@@ -20,6 +20,7 @@ import 'callup_answer.dart';
 import 'result_hero.dart';
 import 'stat_icon.dart';
 import '../report/match_report_screen.dart';
+import '../share/share_screen.dart';
 
 /// Detalle de un evento: datos generales y, por cada hijo convocado,
 /// convocatoria, asistencia, minutos y estadísticas.
@@ -615,6 +616,72 @@ class _ChildData extends StatelessWidget {
             _TimelineRow(entry: t, sportCode: sportCode),
         ],
         if (d.rating != null) _MatchRating(rating: d.rating!),
+        // Al final de todo: compartir el resultado en redes.
+        if (canShareMatch(d))
+          Padding(
+            padding: const EdgeInsets.only(top: 20),
+            child: Semantics(
+              button: true,
+              label: 'Compartir el resultado en redes sociales',
+              excludeSemantics: true,
+              child: Material(
+                color: PpdColors.gold,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ShareMatchScreen(
+                        detail: d,
+                        childId: childId,
+                        preview: event,
+                      ),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: const BoxDecoration(
+                            color: PpdColors.ink,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.share, color: PpdColors.gold),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'COMPARTIR',
+                                style: PpdType.headline(
+                                  24,
+                                  color: PpdColors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Resultado y asistencia para redes',
+                                style: TextStyle(
+                                  color: PpdColors.ink,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right, color: PpdColors.ink),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
           Padding(
             padding: const EdgeInsets.only(top: 8),

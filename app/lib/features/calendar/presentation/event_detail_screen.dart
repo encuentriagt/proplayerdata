@@ -106,15 +106,6 @@ class EventDetailScreen extends ConsumerWidget {
                 padding: EdgeInsets.all(32),
                 child: Center(child: CircularProgressIndicator()),
               ),
-            // Informe PDF, justo debajo de los datos del partido.
-            for (final id in childIds)
-              _ReportButton(
-                eventId: eventId,
-                childId: id,
-                child: children.where((c) => c.id == id).firstOrNull,
-                showName: childIds.length > 1,
-                event: event,
-              ),
             const SizedBox(height: 16),
             for (final id in childIds)
               _ChildSection(
@@ -122,6 +113,15 @@ class EventDetailScreen extends ConsumerWidget {
                 childId: id,
                 child: children.where((c) => c.id == id).firstOrNull,
                 sportCode: event?.sport?.code,
+                event: event,
+              ),
+            // Informe PDF, hasta abajo de todo (pedido del dueño).
+            for (final id in childIds)
+              _ReportButton(
+                eventId: eventId,
+                childId: id,
+                child: children.where((c) => c.id == id).firstOrNull,
+                showName: childIds.length > 1,
                 event: event,
               ),
           ],

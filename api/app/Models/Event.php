@@ -12,7 +12,7 @@ class Event extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'organization_id', 'team_id', 'series_id', 'type', 'title', 'starts_at', 'time_pending', 'ends_at', 'location',
+        'organization_id', 'team_id', 'audience', 'series_id', 'type', 'title', 'starts_at', 'time_pending', 'ends_at', 'location',
         'opponent_name', 'home_away', 'status', 'score_us', 'score_them', 'shootout_us', 'shootout_them', 'shootout_kicks', 'live_score_us', 'live_score_them', 'live_updated_at', 'result_published_at', 'published_at', 'notes', 'created_by',
     ];
 
@@ -89,6 +89,21 @@ class Event extends Model
         return $this->shootout_us !== null ? $t." ({$this->shootout_us}–{$this->shootout_them} en penales)" : $t;
     }
 
+    /** Entrenos abiertos (sin equipo): a quién va dirigido. */
+    public const AUDIENCE_NAMES = ['all' => 'Todos los jugadores', 'no_team' => 'Sin equipo'];
+
+    /** Entreno sin equipo («Todos los jugadores» o «Sin equipo»). */
+    public function isOpen(): bool
+    {
+        return $this->team_id === null;
+    }
+
+    /** Nombre del grupo: el equipo o «Todos los jugadores» / «Sin equipo». */
+    public function groupName(): string
+    {
+        return $this->isOpen() ? (self::AUDIENCE_NAMES[$this->audience] ?? 'Entrenamiento') : (string) $this->team?->name;
+    }
+
     public function isDraft(): bool
     {
         return $this->published_at === null;
@@ -140,6 +155,8 @@ class Event extends Model
             'id' => $this->id,
             'team_id' => $this->team_id,
             'team_name' => $this->relationLoaded('team') ? $this->team?->name : null,
+            'audience' => $this->audience ?? 'team', // team | all | no_team
+            'audience_name' => $this->isOpen() ? $this->groupName() : null, // «Todos los jugadores» / «Sin equipo»
             'type' => $this->type,
             'title' => $this->title,
             'display_title' => $this->displayTitle(),

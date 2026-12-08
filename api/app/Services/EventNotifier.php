@@ -50,7 +50,7 @@ final class EventNotifier
                 [$userId],
                 'callup',
                 "event:{$event->id}:players:".$kids->implode(','),
-                'Convocatoria: '.$event->team->name,
+                'Convocatoria: '.$event->groupName(),
                 "{$who} para {$event->displayTitle()} el ".$this->when($event).'.',
                 ['event_id' => $event->id, 'team_id' => $event->team_id, 'player_ids' => $kids->implode(','),
                     'child_name' => implode(' y ', $names)] + (count($names) === 1 ? ['player_id' => $kids[0]] : []),
@@ -81,21 +81,23 @@ final class EventNotifier
         }
         $first->loadMissing('team');
         $hora = $this->clock($first->starts_at);
+        // «de Sub-12» o, en entrenos abiertos, «(Todos los jugadores)».
+        $group = $first->isOpen() ? '('.$first->groupName().')' : 'de '.$first->groupName();
         if ($events->count() === 1) {
-            $body = "Se programó un entreno de {$first->team->name}: ".$first->starts_at->locale('es')->translatedFormat('l j \d\e F').", {$hora}"; // la hora ya termina en "a. m." / "p. m."
+            $body = "Se programó un entreno {$group}: ".$first->starts_at->locale('es')->translatedFormat('l j \d\e F').", {$hora}"; // la hora ya termina en "a. m." / "p. m."
         } else {
             $names = [1 => 'lunes', 2 => 'martes', 3 => 'miércoles', 4 => 'jueves', 5 => 'viernes', 6 => 'sábado', 7 => 'domingo'];
             $days = $events->map(fn ($e) => $e->starts_at->isoWeekday())->unique()->sort()->map(fn ($d) => $names[$d])->values()->all();
             $dias = count($days) < 2 ? implode('', $days) : implode(', ', array_slice($days, 0, -1)).' y '.end($days);
             $d = fn ($e) => $e->starts_at->locale('es')->translatedFormat('j \d\e F');
-            $body = "Se programaron {$events->count()} entrenos de {$first->team->name}: {$dias}, {$hora}, del {$d($first)} al {$d($events->last())}.";
+            $body = "Se programaron {$events->count()} entrenos {$group}: {$dias}, {$hora}, del {$d($first)} al {$d($events->last())}.";
         }
 
         return $this->notifications->notify(
             $this->guardiansOf($playerIds),
             'trainings',
             $refKey,
-            'Entrenos: '.$first->team->name,
+            'Entrenos: '.$first->groupName(),
             $body,
             ['team_id' => $first->team_id, 'event_id' => $first->id, 'series_id' => $first->series_id, 'count' => $events->count()],
             $first->organization_id,
@@ -347,7 +349,7 @@ final class EventNotifier
 
         $this->notifications->notify(
             $this->guardiansOf($this->activeRoster($event)),
-            $kind, $ref, $event->team->name, $body,
+            $kind, $ref, $event->groupName(), $body,
             ['event_id' => $event->id, 'team_id' => $event->team_id],
             $event->organization_id,
         );
@@ -500,6 +502,10 @@ final class EventNotifier
 
     private function activeRoster(Event $event): array
     {
+        if ($event->isOpen()) {
+            return \App\Models\EventCallup::where('event_id', $event->id)->called()->pluck('player_id')->all(); // entreno abierto: sus convocados
+        }
+
         return TeamPlayer::where('team_id', $event->team_id)->where('active', true)->pluck('player_id')->all();
     }
 

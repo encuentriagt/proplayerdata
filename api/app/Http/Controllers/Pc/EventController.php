@@ -76,15 +76,22 @@ class EventController extends Controller
                 ->pluck('id')->all();
         }
 
+        // Entrenos abiertos (sin equipo): solo sin filtro de equipo/deporte; por temporada, los de sus fechas.
+        $withOpen = empty($data['team_id']) && empty($data['sport_id']) && ! $pending;
+        $season = $seasonId ? Season::where('organization_id', $organization->id)->find($seasonId) : null;
+        $scope = fn ($q) => $q->where(fn ($w) => $w->whereIn('team_id', $teamIds ?: [0])
+            ->when($withOpen && (! $seasonId || ($season && $season->starts_on && $season->ends_on)), fn ($w) => $w->orWhere(fn ($o) => $access->scopeOpenEvents($o)
+                ->when($season, fn ($o) => $o->whereBetween('starts_at', [$season->starts_on->copy()->startOfDay(), $season->ends_on->copy()->endOfDay()])))));
+
         if ($request->boolean('undated_drafts')) {
-            $drafts = Event::with('team:id,name')->whereIn('team_id', $teamIds ?: [0])->whereNull('published_at')->whereNull('starts_at')
+            $drafts = Event::with('team:id,name')->where($scope)->whereNull('published_at')->whereNull('starts_at')
                 ->when($data['type'] ?? null, fn ($q, $t) => $q->where('type', $t))->orderByDesc('updated_at')->limit(200)->get();
 
             return response()->json(['data' => $drafts->map->payload()->values()]);
         }
 
         $query = Event::with('team:id,name')
-            ->whereIn('team_id', $teamIds ?: [0])
+            ->where($scope)
             ->when($from && $to, fn ($q) => $q->whereBetween('starts_at', [$from, $to]))
             ->when(! $from && $to, fn ($q) => $q->where('starts_at', '<=', $to))
             ->when(! $from && ! $to, fn ($q) => $q->whereNotNull('starts_at'))
@@ -104,13 +111,15 @@ class EventController extends Controller
 
     public function show(Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canViewTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         $event->load(['team.sport', 'callups.player', 'attendances.player', 'lineup.player', 'lineup.position', 'actions.statType', 'playerStats']);
 
-        $event->team->sport->load('statTypes');
-        \App\Support\Positions::apply($event->team->sport, $organization->id);
+        if ($sport = $event->team?->sport) {
+            $sport->load('statTypes');
+            \App\Support\Positions::apply($sport, $organization->id);
+        }
         $data = $event->payload();
-        $data['sport'] = $event->team->sport->payload();
+        $data['sport'] = $sport?->payload(); // null en entrenos abiertos (sin equipo)
         $data['callups'] = $event->callups->map(fn ($c) => [
             'player_id' => $c->player_id, 'player_name' => $c->player?->fullName(), 'status' => $c->status,
             'guardian_response' => $c->guardian_response, 'responded_at' => $c->responded_at?->toIso8601String(),
@@ -149,23 +158,26 @@ class EventController extends Controller
 
     public function store(Request $request, Organization $organization, OrgAccess $access): JsonResponse
     {
-        $data = $request->validate(array_merge($this->rules($organization), [
+        $audience = $request->input('audience', 'team');
+        $data = $request->validate(array_merge($this->rules($organization, false, $audience), [
             'publish' => ['sometimes', 'boolean'],
             'callups' => ['sometimes', 'array', 'max:80'],
             'callups.*.player_id' => ['required', 'integer', 'distinct'],
             'callups.*.status' => ['sometimes', Rule::in([...EventCallup::STATUSES, 'reserve'])],
             'notify' => ['sometimes', 'boolean'],
         ]));
-        $team = Team::where('organization_id', $organization->id)->findOrFail($data['team_id']);
-        $access->authorize($access->canWorkOnTeam($team));
-        if ($closed = $this->seasonClosedError($team)) {
+        $team = $audience === 'team' ? Team::where('organization_id', $organization->id)->findOrFail($data['team_id']) : null;
+        $access->authorize($team ? $access->canWorkOnTeam($team) : $access->permissions()['create_open_trainings']);
+        if ($team && ($closed = $this->seasonClosedError($team))) {
             return $closed;
         }
+        $data['team_id'] = $team?->id;
+        $data['audience'] = $audience;
         $publish = $data['publish'] ?? true;
         $callups = isset($data['callups']) ? EventCallup::normalize($data['callups']) : null;
         $trainingNotice = ($data['notify'] ?? false) && $data['type'] === 'training';
         unset($data['publish'], $data['callups'], $data['notify']);
-        if ($callups !== null && ($bad = $this->notOnRoster($team->id, $callups))) {
+        if ($callups !== null && ($bad = $team ? $this->notOnRoster($team->id, $callups) : $this->notCallable($access, $audience, $callups))) {
             return $bad;
         }
         if ($publish) {
@@ -199,7 +211,7 @@ class EventController extends Controller
         if ($publish && $event->type === 'match') {
             $this->notifier->matchPublished($event, $access->user->id);
         }
-        Audit::log('event.created', $event, ['type' => $event->type, 'team_id' => $team->id, 'draft' => ! $publish], $organization->id);
+        Audit::log('event.created', $event, ['type' => $event->type, 'team_id' => $team?->id, 'audience' => $audience, 'draft' => ! $publish], $organization->id);
 
         return response()->json(['data' => $event->load('team:id,name')->payload()], 201);
     }
@@ -211,7 +223,7 @@ class EventController extends Controller
     /** Tarjeta en vivo: aviso a los padres de ese jugador («Ana recibió tarjeta amarilla (min. 23)»). */
     public function liveCard(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         $data = $request->validate([
             'player_id' => ['required', 'integer'],
             'card' => ['required', Rule::in(['yellow', 'red'])],
@@ -231,7 +243,7 @@ class EventController extends Controller
 
     public function liveScore(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         $data = $request->validate([
             'score_us' => ['required', 'integer', 'min:0', 'max:99'],
             'score_them' => ['required', 'integer', 'min:0', 'max:99'],
@@ -262,8 +274,12 @@ class EventController extends Controller
      */
     public function series(Request $request, Organization $organization, OrgAccess $access): JsonResponse
     {
+        $audience = $request->input('audience', 'team');
         $data = $request->validate([
-            'team_id' => ['required', 'integer', Rule::exists('teams', 'id')->where('organization_id', $organization->id)->whereNull('deleted_at')],
+            'audience' => ['sometimes', Rule::in(['team', 'all', 'no_team'])],
+            'team_id' => $audience === 'team'
+                ? ['required', 'integer', Rule::exists('teams', 'id')->where('organization_id', $organization->id)->whereNull('deleted_at')]
+                : ['nullable', 'prohibited'],
             'type' => ['required', Rule::in(['training'])],
             'from' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'until' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
@@ -278,13 +294,13 @@ class EventController extends Controller
             'callups.*.status' => ['sometimes', Rule::in([...EventCallup::STATUSES, 'reserve'])],
             'notify' => ['sometimes', 'boolean'],
         ]);
-        $team = Team::where('organization_id', $organization->id)->findOrFail($data['team_id']);
-        $access->authorize($access->canWorkOnTeam($team));
-        if ($closed = $this->seasonClosedError($team)) {
+        $team = $audience === 'team' ? Team::where('organization_id', $organization->id)->findOrFail($data['team_id']) : null;
+        $access->authorize($team ? $access->canWorkOnTeam($team) : $access->permissions()['create_open_trainings']);
+        if ($team && ($closed = $this->seasonClosedError($team))) {
             return $closed;
         }
         $data['callups'] = EventCallup::normalize($data['callups']);
-        if ($bad = $this->notOnRoster($team->id, $data['callups'])) {
+        if ($bad = $team ? $this->notOnRoster($team->id, $data['callups']) : $this->notCallable($access, $audience, $data['callups'])) {
             return $bad;
         }
         $from = \Carbon\CarbonImmutable::parse($data['from']);
@@ -310,12 +326,12 @@ class EventController extends Controller
         }
 
         $seriesId = (string) \Illuminate\Support\Str::uuid();
-        $events = DB::transaction(function () use ($dates, $data, $team, $organization, $access, $seriesId) {
+        $events = DB::transaction(function () use ($dates, $data, $team, $audience, $organization, $access, $seriesId) {
             $now = now();
             $created = collect();
             foreach ($dates as $at) {
                 $e = Event::create([
-                    'organization_id' => $organization->id, 'team_id' => $team->id, 'series_id' => $seriesId, 'type' => 'training',
+                    'organization_id' => $organization->id, 'team_id' => $team?->id, 'audience' => $audience, 'series_id' => $seriesId, 'type' => 'training',
                     'title' => $data['title'] ?? null, 'location' => $data['location'] ?? null, 'notes' => $data['notes'] ?? null,
                     'starts_at' => $at, 'status' => 'scheduled', 'created_by' => $access->user->id, 'published_at' => $now,
                 ]);
@@ -331,7 +347,7 @@ class EventController extends Controller
         if ($data['notify'] ?? false) {
             $notified = $this->notifier->trainingsScheduled($events, array_map(fn ($p) => (int) $p['player_id'], array_filter($data['callups'], fn ($p) => ($p['status'] ?? 'called') === 'called')), "series:{$seriesId}");
         }
-        Audit::log('event.series_created', $events->first(), ['series_id' => $seriesId, 'count' => $events->count(), 'team_id' => $team->id], $organization->id);
+        Audit::log('event.series_created', $events->first(), ['series_id' => $seriesId, 'count' => $events->count(), 'team_id' => $team?->id, 'audience' => $audience], $organization->id);
 
         return response()->json(['data' => ['series_id' => $seriesId, 'count' => $events->count(), 'notified' => $notified]], 201);
     }
@@ -342,7 +358,7 @@ class EventController extends Controller
      */
     public function publish(Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         if ($event->status === 'cancelled') {
             return ApiError::response('event_closed', 'La actividad está cancelada.', 422);
         }
@@ -384,11 +400,11 @@ class EventController extends Controller
 
     public function update(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
-        $data = $request->validate(array_merge($this->rules($organization, true), [
+        $access->authorize($access->canWorkOnEvent($event));
+        $data = $request->validate(array_merge($this->rules($organization, true, $event->audience ?? 'team'), [
             'status' => ['sometimes', Rule::in(['scheduled', 'cancelled'])],
         ]));
-        unset($data['team_id']); // no se mueve de equipo
+        unset($data['team_id'], $data['audience']); // no se mueve de equipo ni de grupo
         if (array_key_exists('starts_at', $data) && $data['starts_at'] === null && ! $event->isDraft()) {
             return ApiError::response('validation_failed', 'Una actividad publicada necesita fecha.', 422, ['fields' => ['starts_at' => ['La fecha es obligatoria.']]]);
         }
@@ -433,7 +449,7 @@ class EventController extends Controller
     /** Reemplaza la lista de convocados. Avisa a los padres de los recién convocados. */
     public function callups(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         if ($event->status !== 'scheduled') {
             return ApiError::response('event_closed', 'Solo se convoca a actividades programadas.', 422);
         }
@@ -443,10 +459,18 @@ class EventController extends Controller
             'players.*.status' => ['sometimes', Rule::in([...EventCallup::STATUSES, 'reserve'])],
             'notify' => ['sometimes', 'boolean'],
         ]);
-        $roster = TeamPlayer::where('team_id', $event->team_id)->where('active', true)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
         $ids = array_map(fn ($p) => (int) $p['player_id'], $data['players']);
-        if (array_diff($ids, $roster)) {
-            return ApiError::response('validation_failed', 'Hay jugadores que no están activos en el equipo.', 422);
+        if ($event->isOpen()) {
+            // Entreno abierto: los que puede convocar más los que ya estaban convocados.
+            $pool = array_merge($access->openCallablePlayerIds($event->audience), EventCallup::where('event_id', $event->id)->pluck('player_id')->map(fn ($i) => (int) $i)->all());
+            if (array_diff($ids, $pool)) {
+                return ApiError::response('validation_failed', $event->audience === 'no_team' ? 'Hay jugadores que tienen equipo: este entreno es solo para jugadores sin equipo.' : 'Hay jugadores que no puede convocar.', 422);
+            }
+        } else {
+            $roster = TeamPlayer::where('team_id', $event->team_id)->where('active', true)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+            if (array_diff($ids, $roster)) {
+                return ApiError::response('validation_failed', 'Hay jugadores que no están activos en el equipo.', 422);
+            }
         }
 
         $before = EventCallup::where('event_id', $event->id)->pluck('status', 'player_id')->mapWithKeys(fn ($st, $pid) => [(int) $pid => $st])->all();
@@ -507,7 +531,7 @@ class EventController extends Controller
      */
     public function attendance(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         $data = $request->validate([
             'records' => ['required', 'array', 'max:80'],
             'records.*.player_id' => ['required', 'integer', 'distinct'],
@@ -515,10 +539,12 @@ class EventController extends Controller
             'records.*.note' => ['nullable', 'string', 'max:200'],
             'records.*.is_starter' => ['sometimes', 'nullable', 'boolean'],
         ]);
-        $roster = TeamPlayer::where('team_id', $event->team_id)->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+        // Entreno abierto: la asistencia es de los convocados.
+        $roster = ($event->isOpen() ? EventCallup::where('event_id', $event->id) : TeamPlayer::where('team_id', $event->team_id))
+            ->pluck('player_id')->map(fn ($i) => (int) $i)->all();
         foreach ($data['records'] as $r) {
             if (! in_array((int) $r['player_id'], $roster, true)) {
-                return ApiError::response('validation_failed', 'Hay jugadores que no pertenecen al equipo.', 422);
+                return ApiError::response('validation_failed', $event->isOpen() ? 'Hay jugadores que no están convocados.' : 'Hay jugadores que no pertenecen al equipo.', 422);
             }
         }
 
@@ -567,7 +593,7 @@ class EventController extends Controller
      */
     public function lineupNotify(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         if ($event->type !== 'match' || $event->isDraft() || $event->status === 'cancelled' || $event->result_published_at !== null) {
             return ApiError::response('lineup_not_allowed', 'Solo se avisa la alineación de partidos publicados, no cancelados y sin resultado final.', 422);
         }
@@ -584,7 +610,7 @@ class EventController extends Controller
      */
     public function substitution(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         if ($err = $this->liveMatchError($event, 'substitution_not_allowed', 'Solo se registran cambios en partidos publicados, no cancelados y sin resultado final.')) {
             return $err;
         }
@@ -623,7 +649,7 @@ class EventController extends Controller
     /** «Quitar» un cambio registrado por error (sin aviso a los padres). */
     public function destroySubstitution(Request $request, Organization $organization, Event $event, int $subId, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         if ($event->result_published_at !== null) {
             return ApiError::response('substitution_not_allowed', 'El resultado ya se publicó: corrija los cambios en la ficha del partido.', 422);
         }
@@ -637,7 +663,7 @@ class EventController extends Controller
     /** «Iniciar partido» / inicio de cada tiempo: la hora queda guardada para que el reloj sea igual en todos los dispositivos. */
     public function kickoff(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         if ($err = $this->liveMatchError($event, 'kickoff_not_allowed', 'Solo se inicia el reloj en partidos publicados, no cancelados y sin resultado final.')) {
             return $err;
         }
@@ -726,7 +752,7 @@ class EventController extends Controller
      */
     public function playerRatings(Request $request, Organization $organization, Event $event, OrgAccess $access): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         $rules = ['ratings' => ['present', 'array', 'max:80'], 'ratings.*.player_id' => ['required', 'integer', 'distinct']];
         foreach (self::RATING_KEYS as $k) {
             $rules["ratings.*.$k"] = ['nullable', 'integer', 'min:1', 'max:10'];
@@ -810,7 +836,7 @@ class EventController extends Controller
     /** Ficha del partido al final. publish=true marca el partido como finalizado y avisa a los padres. */
     public function matchSheet(Request $request, Organization $organization, Event $event, OrgAccess $access, MatchSheetService $sheets): JsonResponse
     {
-        $access->authorize($access->canWorkOnTeam($event->team));
+        $access->authorize($access->canWorkOnEvent($event));
         if ($event->type !== 'match') {
             return ApiError::response('not_a_match', 'La ficha solo aplica a partidos.', 422);
         }
@@ -896,13 +922,27 @@ class EventController extends Controller
         return array_diff($ids, $roster) ? ApiError::response('validation_failed', 'Hay jugadores que no están activos en el equipo.', 422) : null;
     }
 
-    private function rules(Organization $organization, bool $partial = false): array
+    /** Entreno abierto: solo jugadores que puede convocar (con no_team, solo los sin equipo). */
+    private function notCallable(OrgAccess $access, string $audience, array $players): ?JsonResponse
+    {
+        $ids = array_map(fn ($p) => (int) $p['player_id'], $players);
+        if (! array_diff($ids, $access->openCallablePlayerIds($audience))) {
+            return null;
+        }
+
+        return ApiError::response('validation_failed', $audience === 'no_team' ? 'Hay jugadores que tienen equipo: este entreno es solo para jugadores sin equipo.' : 'Hay jugadores que no puede convocar.', 422);
+    }
+
+    private function rules(Organization $organization, bool $partial = false, string $audience = 'team'): array
     {
         $req = $partial ? 'sometimes' : 'required';
+        $open = $audience !== 'team';
 
         return [
-            'team_id' => [$req, 'integer', Rule::exists('teams', 'id')->where('organization_id', $organization->id)->whereNull('deleted_at')],
-            'type' => [$req, Rule::in(['match', 'training', 'other'])],
+            'audience' => ['sometimes', Rule::in(['team', 'all', 'no_team'])],
+            // Entrenos abiertos («Todos los jugadores» / «Sin equipo»): sin equipo y solo entrenos.
+            'team_id' => $open ? ['nullable', 'prohibited'] : [$req, 'integer', Rule::exists('teams', 'id')->where('organization_id', $organization->id)->whereNull('deleted_at')],
+            'type' => $open ? [$req, Rule::in(['training'])] : [$req, Rule::in(['match', 'training', 'other'])],
             'title' => ['nullable', 'string', 'max:150'],
             'starts_at' => ['sometimes', 'nullable', 'date'],
             'time_pending' => ['sometimes', 'boolean'],

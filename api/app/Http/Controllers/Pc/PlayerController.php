@@ -21,12 +21,15 @@ class PlayerController extends Controller
     /** Jugadores visibles. ?team_id= ?search= (paginado de 50). */
     public function index(Request $request, Organization $organization, OrgAccess $access): JsonResponse
     {
-        $request->validate(['team_id' => ['nullable', 'integer'], 'search' => ['nullable', 'string', 'max:80']]);
+        $request->validate(['team_id' => ['nullable', 'integer'], 'search' => ['nullable', 'string', 'max:80'], 'no_team' => ['nullable', 'boolean']]);
         $teamId = $request->integer('team_id');
 
         $q = Player::where('organization_id', $organization->id);
 
-        if ($teamId) {
+        if ($request->boolean('no_team')) {
+            // Sin ningún equipo activo: los ve todo el staff (para convocarlos a entrenos «Sin equipo»).
+            OrgAccess::withoutTeam($q, $organization->id);
+        } elseif ($teamId) {
             $access->authorize(in_array($teamId, $access->teamIds(), true));
             $q->whereIn('id', TeamPlayer::where('team_id', $teamId)->select('player_id'));
         } elseif (! $access->seesAllTeams()) {

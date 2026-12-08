@@ -79,7 +79,7 @@ class ChildController extends Controller
         }
 
         $teamIds = TeamPlayer::where('player_id', $player->id)->pluck('team_id');
-        $events = Event::with('team:id,name,sport_id')->published()->whereIn('team_id', $teamIds)
+        $events = Event::with('team:id,name,sport_id')->published()->where(fn ($q) => $this->childScope($q, $teamIds, [$player->id]))
             ->when($data['team_id'] ?? null, fn ($q, $t) => $q->where('team_id', $t))
             ->when($data['sport_id'] ?? null, fn ($q, $s) => $q->whereHas('team', fn ($t) => $t->where('sport_id', $s)))
             ->when($data['type'] ?? null, fn ($q, $t) => $q->where('type', $t))
@@ -129,7 +129,7 @@ class ChildController extends Controller
         });
         $teamIds = $info->flatMap(fn ($i) => $i['teams'])->unique()->values();
 
-        $events = Event::with(['team.sport', 'organization'])->published()->whereIn('team_id', $teamIds->all() ?: [0])
+        $events = Event::with(['team.sport', 'organization'])->published()->where(fn ($q) => $this->childScope($q, $teamIds->all(), $info->keys()->all()))
             ->when($data['sport_id'] ?? null, fn ($q, $s) => $q->whereHas('team', fn ($t) => $t->where('sport_id', $s)))
             ->when($data['type'] ?? null, fn ($q, $t) => $q->where('type', $t))
             ->whereBetween('starts_at', [$from, max($from, $to)])->orderBy('starts_at')->limit(500)->get();
@@ -138,13 +138,15 @@ class ChildController extends Controller
 
         $out = [];
         foreach ($events as $e) {
-            $kids = $info->filter(fn ($i) => in_array($e->team_id, $i['teams']) && (! $i['min'] || $e->starts_at->gte($i['min'])));
+            $kids = $info->filter(fn ($i) => ($e->isOpen()
+                ? ($c = $callups->get($e->id.':'.$i['player']->id)?->first()) && $c->status !== 'not_called' // entreno abierto: solo si está convocado
+                : in_array($e->team_id, $i['teams'])) && (! $i['min'] || $e->starts_at->gte($i['min'])));
             if ($kids->isEmpty()) {
                 continue;
             }
             $out[] = array_merge($this->publicEvent($e), [
-                'team' => ['id' => $e->team->id, 'name' => $e->team->name],
-                'sport' => ['id' => $e->team->sport->id, 'code' => $e->team->sport->code, 'name' => $e->team->sport->name],
+                'team' => $e->team ? ['id' => $e->team->id, 'name' => $e->team->name] : null, // null en entrenos abiertos (ver audience_name)
+                'sport' => $e->team ? ['id' => $e->team->sport->id, 'code' => $e->team->sport->code, 'name' => $e->team->sport->name] : null,
                 'organization' => ['id' => $e->organization->id, 'name' => $e->organization->name],
                 'child_ids' => $kids->keys()->values()->all(),
                 'children' => $kids->map(function ($i) use ($e, $callups) {
@@ -346,7 +348,14 @@ class ChildController extends Controller
     {
         $teamIds = TeamPlayer::where('player_id', $player->id)->pluck('team_id');
 
-        return Event::with('team.sport')->published()->whereIn('team_id', $teamIds)->findOrFail($eventId);
+        return Event::with('team.sport')->published()->where(fn ($q) => $this->childScope($q, $teamIds, [$player->id]))->findOrFail($eventId);
+    }
+
+    /** Eventos de los equipos del hijo y entrenos abiertos (sin equipo) a los que está convocado. */
+    private function childScope($query, $teamIds, array $playerIds)
+    {
+        return $query->whereIn('team_id', collect($teamIds)->all() ?: [0])
+            ->orWhere(fn ($o) => $o->whereNull('team_id')->whereHas('callups', fn ($c) => $c->whereIn('player_id', $playerIds ?: [0])->where('status', '!=', 'not_called')));
     }
 
     private function publicEvent(Event $e): array

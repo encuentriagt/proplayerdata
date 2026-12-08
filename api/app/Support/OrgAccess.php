@@ -4,6 +4,9 @@ namespace App\Support;
 
 use App\Enums\MemberRole;
 use App\Models\DirectorScope;
+use App\Models\Event;
+use App\Models\EventCallup;
+use App\Models\Season;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
 use App\Models\Player;
@@ -185,6 +188,73 @@ final class OrgAccess
         return TeamPlayer::where('player_id', $player->id)->whereIn('team_id', $this->teamIds())->exists();
     }
 
+    /**
+     * Jugadores sin ningún equipo activo: sin plantilla activa en un equipo vigente
+     * (no borrado y sin temporada, o con temporada actual / sin terminar).
+     */
+    public static function withoutTeam($query, int $organizationId)
+    {
+        $liveTeams = Team::where('organization_id', $organizationId)->where(fn ($q) => $q->whereNull('season_id')
+            ->orWhereIn('season_id', Season::where('organization_id', $organizationId)
+                ->where(fn ($s) => $s->where('is_current', true)->orWhereNull('ends_on')->orWhereDate('ends_on', '>=', today()))->select('id')))
+            ->select('id');
+
+        return $query->where('organization_id', $organizationId)
+            ->whereNotIn('id', TeamPlayer::where('active', true)->whereIn('team_id', $liveTeams)->select('player_id'));
+    }
+
+    /**
+     * Jugadores que se pueden convocar a un entreno abierto.
+     * all: el admin a todos; los demás a los activos de sus equipos más los sin equipo. no_team: solo los sin equipo.
+     *
+     * @return int[]
+     */
+    public function openCallablePlayerIds(string $audience): array
+    {
+        $noTeam = self::withoutTeam(Player::query(), $this->organization->id)->pluck('id');
+        if ($audience === 'no_team') {
+            return $noTeam->map(fn ($i) => (int) $i)->all();
+        }
+        if ($this->isAdmin()) {
+            return Player::where('organization_id', $this->organization->id)->pluck('id')->map(fn ($i) => (int) $i)->all();
+        }
+        $mine = TeamPlayer::whereIn('team_id', $this->teamIds() ?: [0])->where('active', true)->pluck('player_id');
+
+        return $mine->merge($noTeam)->map(fn ($i) => (int) $i)->unique()->values()->all();
+    }
+
+    /**
+     * Trabajar en un evento: los de equipo según el equipo; los entrenos abiertos el admin,
+     * quien lo creó o quien tiene a jugadores suyos convocados.
+     */
+    public function canWorkOnEvent(Event $event): bool
+    {
+        if ($event->organization_id !== $this->organization->id) {
+            return false;
+        }
+        if (! $event->isOpen()) {
+            return $event->team !== null && $this->canWorkOnTeam($event->team);
+        }
+        if ($this->isAdmin() || (int) $event->created_by === $this->user->id) {
+            return true;
+        }
+
+        return EventCallup::where('event_id', $event->id)
+            ->whereIn('player_id', TeamPlayer::whereIn('team_id', $this->teamIds() ?: [0])->select('player_id'))->exists();
+    }
+
+    /** Restringe una consulta de eventos a los entrenos abiertos visibles para este miembro. */
+    public function scopeOpenEvents($query)
+    {
+        $query->whereNull('team_id')->where('organization_id', $this->organization->id);
+        if (! $this->isAdmin()) {
+            $mine = TeamPlayer::whereIn('team_id', $this->teamIds() ?: [0])->select('player_id');
+            $query->where(fn ($w) => $w->where('created_by', $this->user->id)->orWhereHas('callups', fn ($c) => $c->whereIn('player_id', $mine)));
+        }
+
+        return $query;
+    }
+
     /** Roles que puede invitar. */
     public function invitableRoles(): array
     {
@@ -241,6 +311,7 @@ final class OrgAccess
             'create_teams' => $this->isAdmin() ? 'all' : $this->directorScope()['sport_ids'],
             'delete_players' => $this->isAdmin(),
             'create_players_without_team' => $this->isAdmin(),
+            'create_open_trainings' => $this->isAdmin() || $this->isDirector() || $this->isCoach(), // entrenos «Todos los jugadores» / «Sin equipo»
             'director_scope' => $this->isDirector() ? $this->directorScope() : null,
         ];
     }

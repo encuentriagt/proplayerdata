@@ -40,7 +40,9 @@ class AttendanceReportController extends Controller
         $teams = Team::whereIn('id', $access->teamIds() ?: [0])
             ->when($data['sport_id'] ?? null, fn ($q, $s) => $q->where('sport_id', $s))
             ->get(['id', 'name'])->keyBy('id');
-        $events = Event::with('team:id,name')->whereIn('team_id', $teams->keys()->all() ?: [0])
+        // Entrenos abiertos (sin equipo): sin filtro de deporte; el coach es quien lo creó.
+        $events = Event::with('team:id,name')->where(fn ($q) => $q->whereIn('team_id', $teams->keys()->all() ?: [0])
+            ->when(empty($data['sport_id']), fn ($w) => $w->orWhere(fn ($o) => $access->scopeOpenEvents($o))))
             ->published()->where('status', '!=', 'cancelled')
             ->whereNotNull('starts_at')->whereBetween('starts_at', [$from, min($to, CarbonImmutable::now())])
             ->when($data['type'] ?? null, fn ($q, $t) => $q->where('type', $t), fn ($q) => $q->whereIn('type', ['match', 'training']))
@@ -66,7 +68,8 @@ class AttendanceReportController extends Controller
             $markedIds = ($marked->get($e->id) ?? collect())->pluck('player_id')->map(fn ($i) => (int) $i)->all();
             $m = count(array_intersect($calledIds, $markedIds));
             $status = ! $calledIds || $m === count($calledIds) ? 'done' : ($m > 0 ? 'partial' : 'missing');
-            $coachIds = $staff->get($e->team_id, []);
+            $coachIds = $e->isOpen() ? array_filter([(int) $e->created_by]) : $staff->get($e->team_id, []);
+            $group = $e->isOpen() ? ['id' => null, 'name' => $e->groupName()] : ['id' => $e->team_id, 'name' => $teams[$e->team_id]->name];
 
             $totals['events']++;
             $totals[$status]++;
@@ -74,12 +77,14 @@ class AttendanceReportController extends Controller
                 $c = $byCoach[$uid] ??= ['user_id' => $uid, 'teams' => [], 'events' => 0, 'done' => 0, 'partial' => 0, 'missing' => 0];
                 $c['events']++;
                 $c[$status]++;
-                $c['teams'][$e->team_id] = ['id' => $e->team_id, 'name' => $teams[$e->team_id]->name];
+                if (! $e->isOpen()) {
+                    $c['teams'][$e->team_id] = $group;
+                }
                 $byCoach[$uid] = $c;
             }
             $rows[] = [
                 'id' => $e->id, 'type' => $e->type, 'starts_at' => $e->starts_at?->toIso8601String(),
-                'display_title' => $e->displayTitle(), 'team' => ['id' => $e->team_id, 'name' => $teams[$e->team_id]->name],
+                'display_title' => $e->displayTitle(), 'team' => $group, 'audience' => $e->audience ?? 'team',
                 'coach_ids' => $coachIds, 'called' => count($calledIds), 'marked' => $m, 'status' => $status,
             ];
         }

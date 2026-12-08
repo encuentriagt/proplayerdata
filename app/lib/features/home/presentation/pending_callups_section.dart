@@ -73,7 +73,7 @@ class _PendingCard extends ConsumerWidget {
     final where = [
       e.organization?.name,
       e.sport?.name,
-      e.team?.name ?? e.teamName,
+      e.groupName,
     ].whereType<String>().join(' · ');
 
     return Card(
@@ -88,7 +88,7 @@ class _PendingCard extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(14, 14, 8, 10),
               child: Row(
                 children: [
-                  SportBadge(code: e.sport?.code ?? 'soccer', size: 40),
+                  SportBadge(code: e.sport?.code ?? '', size: 40),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

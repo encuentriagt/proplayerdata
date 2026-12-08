@@ -148,7 +148,7 @@ class _Header extends StatelessWidget {
     final sportName = e.sport?.name ?? team?.sport.name;
     final sportCode = e.sport?.code ?? team?.sport.code ?? '';
     final orgName = e.organization?.name ?? owner?.organization.name;
-    final teamName = e.team?.name ?? e.teamName ?? team?.name;
+    final teamName = e.groupName ?? team?.name;
     final day = start == null ? null : GuatemalaTime.longDate(start);
 
     return Card(

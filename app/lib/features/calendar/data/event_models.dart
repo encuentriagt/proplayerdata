@@ -95,8 +95,16 @@ abstract class CalendarEvent with _$CalendarEvent {
 
   const factory CalendarEvent({
     required int id,
-    required int teamId,
+
+    /// null en entrenos sin equipo (API v1.41): ver [audienceName].
+    int? teamId,
     String? teamName,
+
+    /// Entrenos sin equipo: `all` o `no_team`.
+    String? audience,
+
+    /// «Todos los jugadores» / «Sin equipo»; va donde va el equipo.
+    String? audienceName,
     required String type,
     String? title,
     String? displayTitle,
@@ -147,7 +155,10 @@ abstract class CalendarEvent with _$CalendarEvent {
   };
 
   String get heading =>
-      displayTitle ?? title ?? '${team?.name ?? teamName ?? ''} · $typeLabel';
+      displayTitle ?? title ?? '${groupName ?? ''} · $typeLabel';
+
+  /// Equipo, o «Todos los jugadores» / «Sin equipo» si no tiene.
+  String? get groupName => team?.name ?? teamName ?? audienceName;
 
   String? get homeAwayLabel => switch (homeAway) {
     'home' => 'Local',

@@ -1,4 +1,5 @@
-import { RATING_ATTRS, ratingsFromEvent, ratingsPayload, sameRatings, type RatingCode, type RatingsState } from '../../lib/ratings'
+import { RatingGrid } from '../../components/RatingGrid'
+import { ratingsFromEvent, ratingsPayload, sameRatings, type RatingCode, type RatingsState } from '../../lib/ratings'
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, BellRing, Check, ChevronDown, Clock, Flag, Minus, Pause, Pencil, Play, Plus, RotateCcw, Target, Trash2 } from 'lucide-react'
@@ -832,18 +833,7 @@ function MinutesSummary({ players, lineup, times, duration, finished, hasSubs, r
               {onField && !finished && !manual && minutes !== null && <span className="ml-1 align-middle font-sans text-[11px] not-italic text-muted">al final</span>}
             </span>
             {ratings && (minutes ?? 0) > 0 && (
-              <div role="group" aria-label={`Evaluación del partido de ${p.full_name}`} className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-5 sm:pl-10">
-                {RATING_ATTRS.map((a) => (
-                  <label key={a.code} className="flex min-w-0 flex-col gap-0.5 text-[11px] font-semibold text-muted">
-                    <span className="break-words">{a.name}</span>
-                    <select className="input min-h-10 px-2 text-sm text-ink" aria-label={`${a.name} de ${p.full_name}`}
-                      value={ratings[p.id]?.[a.code] ?? ''} onChange={(e) => onRate(p.id, a.code, e.target.value ? Number(e.target.value) : null)}>
-                      <option value="">—</option>
-                      {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select>
-                  </label>
-                ))}
-              </div>
+              <RatingGrid label={`Evaluación del partido de ${p.full_name}`} playerName={p.full_name} value={ratings[p.id]} onRate={(code, v) => onRate(p.id, code, v)} className="sm:pl-10" />
             )}
           </li>
         ))}

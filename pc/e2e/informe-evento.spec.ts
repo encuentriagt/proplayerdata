@@ -73,3 +73,38 @@ test('Informe del entreno: solo asistencia, con la nota', async ({ page }) => {
   await expect(pdf.locator('tr', { hasText: 'Luis Pérez' })).toContainText('Esguince de tobillo')
   await expect(pdf.locator('th', { hasText: /^Min jugados$/ })).toHaveCount(0)
 })
+
+test('Entreno: paso 3 «Evaluación» (sin marcador) a quien asistió, y sale en el informe', async ({ page }) => {
+  const api = mockApi(page, 'coach')
+  await entrar(page, 'coach@demo.gt')
+  const id = await crear(page, 'training', false)
+  await page.goto(`/colegio-demo/eventos/${id}`)
+  // Con la asistencia lista, el entreno pasado abre en Evaluación
+  await expect(page.getByRole('tab', { name: /Evaluación/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('heading', { name: 'Evaluación del entreno' })).toBeVisible()
+  await expect(page.getByText(/Marcador|Goles/)).toHaveCount(0)
+  // Solo Ana (asistió); Luis (lesión) no se evalúa
+  await expect(page.getByRole('group', { name: 'Evaluación del entreno de Ana López' })).toBeVisible()
+  await expect(page.getByRole('group', { name: /Evaluación del entreno de Luis/ })).toHaveCount(0)
+  const enviar = page.getByRole('button', { name: 'Guardar y enviar evaluación' })
+  await expect(enviar).toBeDisabled()
+  const notas = { Técnico: '8', Táctico: '7', Físico: '9', Psicológico: '6', Socioafectivo: '10' }
+  for (const [k, v] of Object.entries(notas)) await page.getByLabel(`${k} de Ana López`).selectOption(v)
+  await expect(page.getByText('1 de 1 evaluados.')).toBeVisible()
+  await enviar.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
+  await expect(page.getByText('Evaluación guardada. Sus padres ya la pueden ver en la App.')).toBeVisible()
+  const put = api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/player-ratings')).at(-1)!
+  expect(put.body).toEqual({ ratings: [{ player_id: 15, technique: 8, tactics: 7, physical: 9, psychological: 6, socio_affective: 10 }] })
+  // Ya enviada: «Enviar corrección» solo si cambia algo
+  await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeDisabled()
+  await page.getByLabel('Físico de Ana López').selectOption('8')
+  await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeEnabled()
+
+  const pdf = await descargar(page)
+  const tabla = pdf.getByTestId('informe-evaluacion')
+  await expect(pdf).toContainText('Evaluación del coach')
+  const ana = tabla.locator('tr', { hasText: 'Ana López' })
+  await expect(ana.locator('td.c-s')).toHaveText(['8', '7', '9', '6', '10', '8'])
+  await expect(tabla.locator('tr', { hasText: 'Luis Pérez' })).toHaveCount(0)
+})

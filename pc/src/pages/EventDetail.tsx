@@ -17,9 +17,10 @@ import { Alert, ErrorAlert, Spinner } from '../components/ui'
 import { CallupsTab } from './event/CallupsTab'
 import { AttendanceTab } from './event/AttendanceTab'
 import { MatchSheetTab } from './event/MatchSheetTab'
+import { TrainingRatingsTab } from './event/TrainingRatingsTab'
 
-type Tab = 'convocatoria' | 'asistencia' | 'ficha'
-const STEP_NUMBER: Record<Tab, number> = { convocatoria: 1, asistencia: 2, ficha: 3 }
+type Tab = 'convocatoria' | 'asistencia' | 'ficha' | 'evaluacion'
+const STEP_NUMBER: Record<Tab, number> = { convocatoria: 1, asistencia: 2, ficha: 3, evaluacion: 3 }
 
 export function EventDetailPage() {
   const { id } = useParams()
@@ -65,10 +66,13 @@ export function EventDetailPage() {
   if (ev.isError || !ev.data) return <ErrorAlert error={ev.error} />
   const e = ev.data
 
+  const trainingRatings = e.type === 'training' && !e.is_draft && Array.isArray(e.player_ratings)
   const tabs: { key: Tab; label: string }[] = [
     { key: 'convocatoria', label: 'Convocatoria' },
     { key: 'asistencia', label: 'Asistencia' },
     ...(e.type === 'match' ? [{ key: 'ficha' as Tab, label: 'Ficha del partido' }] : []),
+    // Entreno: evaluación del coach (sin marcador), cuando la API ya manda `player_ratings` en entrenos.
+    ...(trainingRatings ? [{ key: 'evaluacion' as Tab, label: 'Evaluación' }] : []),
   ]
   const isPast = !!e.starts_at && new Date(e.starts_at) < new Date()
   // Publicar un borrador: fecha, rival (partido) y al menos un convocado. Se completa con "Editar".
@@ -88,7 +92,7 @@ export function EventDetailPage() {
   const canForfeit = e.type === 'match' && !e.is_draft && e.status === 'scheduled' && !e.result_published_at
   // Pasos: 1 Convocatoria → 2 Asistencia → 3 Ficha. Se puede ver un paso, pero no editarlo sin el anterior.
   const lockOf = (t: Tab) => missingStep(e, t)
-  const wanted: Tab = e.type === 'match' && isPast ? 'ficha' : isPast ? 'asistencia' : 'convocatoria'
+  const wanted: Tab = e.type === 'match' && isPast ? 'ficha' : trainingRatings && isPast && stepDone(e, 'asistencia') ? 'evaluacion' : isPast ? 'asistencia' : 'convocatoria'
   const defaultTab: Tab = lockOf(wanted) ?? wanted
   const requested = params.get('tab') as Tab | null
   const tab: Tab = requested && tabs.some((t) => t.key === requested) ? requested : defaultTab
@@ -249,6 +253,7 @@ export function EventDetailPage() {
                 {tab === 'ficha' && (e.is_draft
                   ? <Alert tone="info">Publique el partido para poder llenar la ficha.</Alert>
                   : <MatchSheetTab event={e} />)}
+                {tab === 'evaluacion' && <TrainingRatingsTab event={e} />}
               </div>
               {locked && <button type="button" className="absolute inset-0 z-10 cursor-not-allowed" aria-label={`Paso bloqueado: primero llene ${STEP_LABEL[locked]}`} onClick={() => setLockPopup(tab)} />}
             </div>

@@ -325,8 +325,8 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     if (m) {
       const e = events[Number(m[1])]
       if (!e) return ok(route, null, 404)
-      // v1.33 (pedido al backend): evaluación por partido 1–10
-      if (!m[2] && method === 'GET') return ok(route, e.type === 'match' ? { ...e, player_ratings: e.player_ratings ?? [] } : e)
+      // v1.33: evaluación por partido 1–10; en entrenos también (pedido al backend)
+      if (!m[2] && method === 'GET') return ok(route, e.type === 'match' || e.type === 'training' ? { ...e, player_ratings: e.player_ratings ?? [] } : e)
       if (m[2] === 'player-ratings' && method === 'PUT') {
         const bad = (body.ratings ?? []).some((r: any) => ['technique', 'tactics', 'physical', 'psychological', 'socio_affective'].some((k) => r[k] != null && (!Number.isInteger(r[k]) || r[k] < 1 || r[k] > 10)))
         if (bad) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'validation_failed', message: 'Cada valor va de 1 a 10.' } }) })

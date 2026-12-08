@@ -1,6 +1,7 @@
 import { fmt } from '../../lib/dates'
 import { ATTENDANCE, CALLUP, HOME_AWAY, forfeitText } from '../../lib/labels'
 import { CONCEDED } from '../../lib/matchSheet'
+import { RATING_ATTRS, ratingsFromEvent } from '../../lib/ratings'
 import type { MatchReport, MatchReportRow, ReportGroup } from '../../lib/eventReport'
 import type { Branding, EventDetail } from '../../lib/types'
 import { ReportHero, ReportStyles } from '../admin/AttendanceReportPrint'
@@ -32,7 +33,7 @@ export function eventReportFileName(e: Pick<EventDetail, 'type' | 'starts_at' | 
 
 /**
  * «Informe del partido» / «Informe del entreno» (PDF): asistencia de todos los jugadores y, en partidos,
- * resultado, estadísticas, minutos y cambios.
+ * resultado, estadísticas, minutos y cambios. En ambos, la evaluación del coach (1–10) si la hay.
  */
 export function EventReportPrint({ branding, event, report, generatedAt }: { branding: Branding; event: EventDetail; report: MatchReport; generatedAt: Date }) {
   const date = event.starts_at ? fmt(event.starts_at, "d 'de' MMM yyyy, HH:mm") : 'Sin fecha'
@@ -94,6 +95,8 @@ export function EventReportPrint({ branding, event, report, generatedAt }: { bra
         </tfoot>}
       </table>
 
+      <RatingsTable event={event} rows={report.rows} isMatch={m} />
+
       {(m || event.notes) && <div className="mr-bottom">
         {m && <div className="rp-card">
           <h3>Cambios</h3>
@@ -107,6 +110,42 @@ export function EventReportPrint({ branding, event, report, generatedAt }: { bra
       </div>}
       <p className="rp-end">Fin del informe · {m ? `${team} vs ${rival}` : event.display_title}</p>
     </div>
+  )
+}
+
+/** «Evaluación del coach»: Técnico, Táctico, Físico, Psicológico, Socioafectivo y promedio, solo jugadores evaluados. */
+function RatingsTable({ event, rows, isMatch }: { event: EventDetail; rows: MatchReportRow[]; isMatch: boolean }) {
+  const ratings = ratingsFromEvent(event.player_ratings)
+  const list = rows.filter((r) => ratings[r.id])
+  if (!list.length) return null
+  return (
+    <>
+      <div className="rp-sec"><h2>Evaluación del coach</h2><span>De 1 a 10, a cada jugador {isMatch ? 'que jugó' : 'que asistió'}</span></div>
+      <table className="mr-tbl" data-testid="informe-evaluacion">
+        <thead>
+          <tr>
+            <th className="c-n">#</th><th>Jugador</th>
+            {RATING_ATTRS.map((a) => <th key={a.code} className="c-s">{a.name}</th>)}
+            <th className="c-s">Promedio</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((r) => {
+            const v = ratings[r.id]
+            const nums = RATING_ATTRS.map((a) => v[a.code]).filter((x): x is number => typeof x === 'number')
+            const avg = nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1).replace('.0', '') : '—'
+            return (
+              <tr key={r.id} className="mr-r">
+                <td className="c-n">{r.jersey ?? '—'}</td>
+                <td><b>{r.name}</b>{r.position && <small>{r.position}</small>}</td>
+                {RATING_ATTRS.map((a) => <td key={a.code} className={`c-s${typeof v[a.code] === 'number' ? ' on' : ' mute'}`}>{v[a.code] ?? '—'}</td>)}
+                <td className="c-s on"><b>{avg}</b></td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </>
   )
 }
 

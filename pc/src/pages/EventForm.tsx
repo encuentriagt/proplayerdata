@@ -7,7 +7,7 @@ import { fromInputValue, nowGt, toInputValue, ymd } from '../lib/dates'
 import { EVENT_TYPE } from '../lib/labels'
 import { pcPath, useOrg } from '../lib/org'
 import { useEvent, usePcMutation, useRoster, useTeams } from '../lib/queries'
-import { MAX_SERIES, seriesDates, trainingNoticeText, untilDate } from '../lib/recurrence'
+import { MAX_SERIES, seriesDates, trainingNoticeText } from '../lib/recurrence'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { RecurrenceFields, type Recurrence } from '../components/RecurrenceFields'
 import { useSport } from '../lib/sport'
@@ -174,9 +174,9 @@ export function EventFormPage() {
     onSuccess: (ev) => navigate(`/${slug}/eventos/${ev.id}`, { replace: true }),
   })
   // Entreno recurrente (solo al crear): POST events/series crea toda la serie en un paso (pedido al backend).
-  const [rec, setRec] = useState<Recurrence>({ repeat: false, weekdays: [], mode: '1m', custom: '' })
+  const [rec, setRec] = useState<Recurrence>({ repeat: false, weekdays: [], until: '' })
   const isSeries = !editing && f.type === 'training' && rec.repeat
-  const seriesUntil = untilDate(startDate, rec.mode, rec.custom)
+  const seriesUntil = rec.until || null
   const seriesCount = isSeries ? seriesDates(startDate, seriesUntil, rec.weekdays).length : 0
   // La API solo crea series que empiezan hoy o después (hora de Guatemala).
   const seriesInPast = isSeries && !!startDate && startDate < ymd(nowGt())
@@ -246,7 +246,7 @@ export function EventFormPage() {
 
         {/* Fecha y hora lado a lado (diseño); atajos Hoy / Mañana debajo de la fecha */}
         <div className="grid grid-cols-[1.25fr_1fr] gap-3">
-          <DatePicker label="Fecha" value={startDate} onChange={setStartDate} error={err('starts_at')} compact quick />
+          <DatePicker label={isSeries ? 'Fecha de inicio' : 'Fecha'} value={startDate} onChange={setStartDate} error={err('starts_at')} compact quick />
           <TimePicker label="Hora" value={startTime} onChange={setStartTime} />
         </div>
 

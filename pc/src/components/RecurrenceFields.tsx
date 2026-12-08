@@ -3,28 +3,24 @@ import { format, parseISO } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { Repeat } from 'lucide-react'
 import { capitalize } from '../lib/dates'
-import { MAX_SERIES, WEEKDAYS, seriesDates, untilDate, weekdaysText, type UntilMode } from '../lib/recurrence'
+import { MAX_SERIES, WEEKDAYS, monthsLater, seriesDates, weekdaysText } from '../lib/recurrence'
 import { DatePicker } from './DateTimeFields'
 
-export interface Recurrence { repeat: boolean; weekdays: number[]; mode: UntilMode; custom: string }
+/** `until`: fecha final de la serie ("yyyy-MM-dd"); la elige el coach. */
+export interface Recurrence { repeat: boolean; weekdays: number[]; until: string }
 
 const long = (d: string) => capitalize(format(parseISO(d), "EEEE d 'de' MMMM", { locale: es }))
 const short = (d: string) => format(parseISO(d), "EEE d MMM", { locale: es })
 
-/** "Se repite": días de la semana y hasta cuándo, con vista previa de las fechas. */
+/** "Se repite": días de la semana y fecha final (la de inicio es la "Fecha de inicio" del formulario), con vista previa. */
 export function RecurrenceFields({ value, onChange, startDate }: { value: Recurrence; onChange: (v: Recurrence) => void; startDate: string }) {
   const [showAll, setShowAll] = useState(false)
   const set = (patch: Partial<Recurrence>) => onChange({ ...value, ...patch })
-  const until = untilDate(startDate, value.mode, value.custom)
-  const dates = value.repeat ? seriesDates(startDate, until, value.weekdays) : []
+  const until = value.until
+  const dates = value.repeat ? seriesDates(startDate, until || null, value.weekdays) : []
   const tooMany = dates.length > MAX_SERIES
-
-  const modes: { mode: UntilMode; label: string }[] = [
-    { mode: '1m', label: '1 mes' },
-    { mode: '3m', label: '3 meses' },
-    { mode: '6m', label: '6 meses' },
-    { mode: 'custom', label: 'Otra fecha' },
-  ]
+  const endBeforeStart = !!startDate && !!until && until < startDate
+  const shortcuts = [{ months: 1, label: '1 mes' }, { months: 3, label: '3 meses' }, { months: 6, label: '6 meses' }]
 
   return (
     <section aria-labelledby="repeat-h" className="rounded-2xl border border-black/10 p-3">
@@ -41,7 +37,7 @@ export function RecurrenceFields({ value, onChange, startDate }: { value: Recurr
 
       {value.repeat && (
         <div className="mt-2 space-y-3">
-          {!startDate && <p className="text-sm text-amber-900">Elija primero la fecha del primer entreno.</p>}
+          {!startDate && <p className="text-sm text-amber-900">Elija primero la fecha de inicio.</p>}
           <fieldset>
             <legend className="label">Días</legend>
             <div className="grid max-w-sm grid-cols-7 gap-1">
@@ -58,21 +54,28 @@ export function RecurrenceFields({ value, onChange, startDate }: { value: Recurr
             </div>
           </fieldset>
 
-          <fieldset>
-            <legend className="label">Hasta</legend>
-            <div className="flex flex-wrap gap-1.5">
-              {modes.map((m) => (
-                <button key={m.mode} type="button" aria-pressed={value.mode === m.mode} onClick={() => set({ mode: m.mode })}
-                  className={`min-h-10 rounded-full px-3 text-sm font-semibold ring-1 ${value.mode === m.mode ? 'bg-org text-on-org ring-org' : 'bg-white ring-black/15 hover:bg-black/5'}`}>
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            {value.mode === 'custom' && <div className="mt-2"><DatePicker label="Último día" value={value.custom} onChange={(d) => set({ custom: d })} /></div>}
-          </fieldset>
+          <div>
+            <DatePicker label="Fecha final" value={until} onChange={(d) => set({ until: d })} />
+            {startDate && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Atajos de fecha final">
+                <span className="text-sm text-black/60">Atajos:</span>
+                {shortcuts.map((m) => {
+                  const d = monthsLater(startDate, m.months)
+                  return (
+                    <button key={m.months} type="button" aria-pressed={until === d} onClick={() => set({ until: d })}
+                      className={`min-h-10 rounded-full px-3 text-sm font-semibold ring-1 ${until === d ? 'bg-org text-on-org ring-org' : 'bg-white ring-black/15 hover:bg-black/5'}`}>
+                      {m.label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
 
           <div aria-live="polite" className="rounded-xl bg-black/[0.03] p-3 text-sm">
             {!value.weekdays.length ? 'Elija al menos un día.'
+              : !until ? 'Elija la fecha final.'
+              : endBeforeStart ? 'La fecha final debe ser igual o posterior a la fecha de inicio.'
               : !dates.length ? 'No hay fechas en ese periodo.'
               : tooMany ? `Son más de ${MAX_SERIES} entrenos. Acorte el periodo o quite días.`
               : (

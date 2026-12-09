@@ -5,7 +5,8 @@ import { capitalize, fmt } from '../lib/dates'
 import { CHIP, EVENT_STATUS, EVENT_TYPE, EVENT_TYPE_COLOR, HOME_AWAY, eventTitle, forfeitText, penaltiesText, scoreLabel } from '../lib/labels'
 import { isPendingSheet } from '../components/EventCard'
 import { useOrg } from '../lib/org'
-import { useEvent, usePcMutation, useRoster } from '../lib/queries'
+import { useEvent, usePcMutation } from '../lib/queries'
+import { audienceLabel, useEventRoster } from '../lib/openTraining'
 import { buildMatchReport } from '../lib/eventReport'
 import { usePrintDocument } from '../lib/usePrintDocument'
 import { STEP_LABEL, missingStep, stepDone } from '../lib/eventSteps'
@@ -37,7 +38,7 @@ export function EventDetailPage() {
   // Aviso «llene primero el paso anterior» (paso bloqueado)
   const [lockPopup, setLockPopup] = useState<Tab | null>(null)
   // Informe (PDF) del partido o del entreno: se monta solo al imprimir.
-  const roster = useRoster(ev.data?.team_id)
+  const roster = useEventRoster(ev.data)
   const report = usePrintDocument((now) => (ev.data ? eventReportFileName(ev.data, now) : 'informe'))
 
   const cancel = usePcMutation({
@@ -138,6 +139,7 @@ export function EventDetailPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={`chip ${EVENT_TYPE_COLOR[e.type]}`}>{e.type === 'training' ? 'Entreno' : EVENT_TYPE[e.type]}</span>
           {e.team_name && <Link to={`/${slug}/equipos/${e.team_id}`} className="chip bg-org-soft text-org-accent hover:brightness-95">{e.team_name}</Link>}
+          {!e.team_name && audienceLabel(e) && <span className="chip bg-org-soft text-org-accent">{audienceLabel(e)}</span>}
           {e.is_draft ? <span className={`chip ${CHIP.draft}`}>No publicado</span>
             : e.status === 'cancelled' ? <span className={`chip ${CHIP.cancelled}`}>Cancelado</span>
             : isPendingSheet(e) ? <span className={`chip ${CHIP.pendingSheet}`}>Ficha pendiente</span>

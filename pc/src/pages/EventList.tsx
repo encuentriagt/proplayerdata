@@ -15,6 +15,7 @@ import { useSeasonEvents } from '../lib/queries'
 import type { PcEvent } from '../lib/types'
 import { EventCard } from '../components/EventCard'
 import { Alert, Empty, ErrorAlert, PageHeader, Spinner } from '../components/ui'
+import { inTeams } from '../lib/openTraining'
 
 type Kind = 'match' | 'training'
 type Tab = 'proximos' | 'anteriores'
@@ -51,7 +52,9 @@ export function EventList({ type }: { type: Kind }) {
     ? [[today, addDays(today, WINDOW)]]
     : Array.from({ length: blocks }, (_, i) => [addDays(today, -WINDOW * (i + 1)), addDays(today, -WINDOW * i - 1)])
 
-  const base = { type, team_id: teamId, sport_id: sport.selected?.id ?? -1 }
+  // Entrenos: sin sport_id para que vengan también los abiertos (sin equipo ni deporte, v1.41); se filtra por equipos abajo.
+  const sportParam = !sport.selected ? -1 : type === 'training' && !teamId ? undefined : sport.selected.id
+  const base = { type, team_id: teamId, sport_id: sportParam }
   const queries = ranges.map(([from, to]) => ({ ...base, from: ymd(from), to: ymd(to) }))
   const results = useQueries({
     queries: queries.map((query) => ({
@@ -62,12 +65,12 @@ export function EventList({ type }: { type: Kind }) {
 
   // Temporada pasada: todo lo de esa temporada (sus equipos y sus fechas), el más reciente primero.
   const past = sport.pastSeason
-  const seasonQ = useSeasonEvents(sport.season, { type, sport_id: sport.selected?.id ?? -1 }, teamId ? new Set([teamId]) : sport.teamIds, past)
+  const seasonQ = useSeasonEvents(sport.season, { type, sport_id: sportParam }, teamId ? new Set([teamId]) : sport.teamIds, past)
   const loading = past ? seasonQ.isLoading : results.some((r) => r.isLoading)
   const error = past ? seasonQ.error : results.find((r) => r.isError)?.error
   // Próximos: de hoy en adelante (incluye lo de hoy aunque ya haya pasado la hora). Anteriores: hasta ayer, el más reciente primero.
   const seen = new Set<number>()
-  const all = past ? seasonQ.data : results.flatMap((r) => r.data ?? []).filter((e) => sport.teamIds.has(e.team_id) && !seen.has(e.id) && seen.add(e.id))
+  const all = past ? seasonQ.data : results.flatMap((r) => r.data ?? []).filter((e) => inTeams(sport.teamIds, e) && !seen.has(e.id) && seen.add(e.id))
   const list = tab === 'proximos' && !past ? all : [...all].sort((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
 
   // Agrupar por mes para que la lista se lea fácil; los borradores sin fecha, en "Sin fecha" (primero).

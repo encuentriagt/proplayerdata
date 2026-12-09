@@ -4,9 +4,9 @@ import type { Page, Route } from '@playwright/test'
 type MockRole = 'coach' | 'director' | 'org_admin'
 
 const PERMS = {
-  coach: { invite_roles: ['guardian'], manage_members: false, manage_directors: false, manage_seasons: false, manage_plans: false, manage_branding: false, manage_sports: false, manage_positions: [1], create_teams: [], delete_players: false, create_players_without_team: false, director_scope: null },
-  director: { invite_roles: ['coach', 'guardian'], manage_members: true, manage_directors: false, manage_seasons: false, manage_plans: false, manage_branding: false, manage_sports: false, manage_positions: [1], create_teams: [1], delete_players: false, create_players_without_team: false, director_scope: { sport_ids: [1], team_ids: [] } },
-  org_admin: { invite_roles: ['org_admin', 'director', 'coach', 'guardian'], manage_members: true, manage_directors: true, manage_seasons: true, manage_plans: true, manage_branding: true, manage_sports: true, manage_positions: [1, 2], create_teams: 'all', delete_players: true, create_players_without_team: true, director_scope: null },
+  coach: { invite_roles: ['guardian'], manage_members: false, manage_directors: false, manage_seasons: false, manage_plans: false, manage_branding: false, manage_sports: false, manage_positions: [1], create_teams: [], delete_players: false, create_players_without_team: false, create_open_trainings: true, director_scope: null },
+  director: { invite_roles: ['coach', 'guardian'], manage_members: true, manage_directors: false, manage_seasons: false, manage_plans: false, manage_branding: false, manage_sports: false, manage_positions: [1], create_teams: [1], delete_players: false, create_players_without_team: false, create_open_trainings: true, director_scope: { sport_ids: [1], team_ids: [] } },
+  org_admin: { invite_roles: ['org_admin', 'director', 'coach', 'guardian'], manage_members: true, manage_directors: true, manage_seasons: true, manage_plans: true, manage_branding: true, manage_sports: true, manage_positions: [1, 2], create_teams: 'all', delete_players: true, create_players_without_team: true, create_open_trainings: true, director_scope: null },
 } as const
 const LABEL = { coach: 'Coach', director: 'Director técnico', org_admin: 'Administrador' } as const
 
@@ -41,6 +41,17 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     { id: 15, first_name: 'Ana', last_name: 'López', full_name: 'Ana López', birthdate: '2011-03-02', gender: 'female', photo_url: null, jersey_number: 9, position: { id: 3, code: 'DEL', name: 'Delantero' }, active: true },
     { id: 18, first_name: 'Luis', last_name: 'Pérez', full_name: 'Luis Pérez', birthdate: '2011-06-10', gender: 'male', photo_url: null, jersey_number: 1, position: { id: 1, code: 'POR', name: 'Portero' }, active: true },
   ]
+  const basketRoster = [
+    { id: 30, first_name: 'Marta', last_name: 'Ruiz', full_name: 'Marta Ruiz', birthdate: '2010-01-05', gender: 'female', photo_url: null, jersey_number: 7, position: null, active: true },
+  ]
+  const noTeamPlayers = [
+    { id: 40, first_name: 'Pedro', last_name: 'Solís', full_name: 'Pedro Solís', birthdate: '2012-04-01', gender: 'male', photo_url: null },
+  ]
+  /** v1.41: entreno abierto (sin equipo ni deporte). */
+  const AUD: Record<string, string> = { all: 'Todos los jugadores', no_team: 'Sin equipo' }
+  const openFields = (b: any) => (b.audience && b.audience !== 'team'
+    ? { team_id: null, team_name: null, audience: b.audience, audience_name: AUD[b.audience], sport: null }
+    : { team_id: b.team_id, team_name: team.name, audience: 'team', audience_name: null, sport })
   const events: Record<number, any> = {}
   const evaluations: Record<string, any> = {}
   const reports: any[] = []
@@ -138,6 +149,9 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     }
     if (pc === 'teams/1') return ok(route, { ...team, sport, staff: [{ user_id: 1, name: 'Carlos Coach', role: 'head_coach' }], can_manage: role !== 'coach' })
     if (pc === 'teams/1/roster') return ok(route, roster)
+    // v1.41: plantilla de básquet y jugadores sin equipo (para entrenos abiertos)
+    if (pc === 'teams/2/roster') return ok(route, basketRoster)
+    if (pc === 'players' && url.searchParams.get('no_team') === '1') return ok(route, noTeamPlayers, 200, { current_page: 1, last_page: 1, total: noTeamPlayers.length })
     // Ciclo y avance (API v1.15): misma regla que la API, con la fecha de Guatemala
     const cycleOf = (a: string | null, b: string | null) => {
       if (!a || !b) return { cycle: null, cycle_label: null, cycle_message: null, progress: null }
@@ -201,7 +215,7 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         const day = (iso: string) => iso.slice(0, 10)
         const sportOf = (tid: number) => (tid === 2 ? 2 : 1)
         const base = (e: any) => (!q.get('type') || e.type === q.get('type')) && (!q.get('team_id') || String(e.team_id) === q.get('team_id'))
-          && (!q.get('sport_id') || String(sportOf(e.team_id)) === q.get('sport_id'))
+          && (!q.get('sport_id') || (e.team_id !== null && String(sportOf(e.team_id)) === q.get('sport_id')))
         // v1.29: ?season_id= → todos los eventos con fecha de esa temporada (por fechas de la temporada), más recientes primero, en páginas
         if (q.get('season_id')) {
           const se = SEASONS.find((x) => String(x.id) === q.get('season_id'))
@@ -224,10 +238,10 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
         const wd = ((d.getUTCDay() + 6) % 7) + 1
         if (!body.weekdays.includes(wd)) continue
         const id = nextId++
-        events[id] = { id, team_id: body.team_id, team_name: team.name, type: 'training', title: body.title, display_title: body.title ?? 'Entrenamiento',
+        events[id] = { id, type: 'training', title: body.title, display_title: body.title ?? 'Entrenamiento',
           starts_at: `${iso(d)}T${body.time}:00-06:00`, ends_at: null, location: body.location, opponent_name: null, home_away: null, status: 'scheduled',
           score_us: null, score_them: null, result_published_at: null, notes: body.notes, is_draft: false, published_at: new Date().toISOString(),
-          sport, callups: (body.callups ?? []).map((c: any) => ({ ...c, player_name: null, guardian_response: 'pending', responded_at: null })), attendance: [], lineup: [], actions: [], player_stats: [] }
+          ...openFields(body), callups: (body.callups ?? []).map((c: any) => ({ ...c, player_name: null, guardian_response: 'pending', responded_at: null })), attendance: [], lineup: [], actions: [], player_stats: [] }
         n++
       }
       return ok(route, { series_id: 1, count: n }, 201)
@@ -235,13 +249,13 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
     if (pc === 'events' && method === 'POST') {
       const id = nextId++
       const e = {
-        id, team_id: body.team_id, team_name: team.name, type: body.type, title: body.title,
+        id, type: body.type, title: body.title,
         display_title: body.title ?? (body.type === 'match' ? (body.opponent_name ? `${[team, basket].find((t) => t.id === body.team_id)?.name} vs ${body.opponent_name}` : `${[team, basket].find((t) => t.id === body.team_id)?.name} · Partido`) : ({ training: 'Entrenamiento', other: 'Actividad' } as any)[body.type]),
         starts_at: !body.starts_at ? null : body.starts_at.length === 10 ? `${body.starts_at}T00:00:00-06:00` : body.starts_at.replace(' ', 'T') + ':00-06:00',
         time_pending: !!body.time_pending, ends_at: null, location: body.location, opponent_name: body.opponent_name,
         home_away: body.home_away, status: 'scheduled', score_us: null, score_them: null, result_published_at: null, notes: body.notes,
         is_draft: body.publish === false, published_at: body.publish === false ? null : new Date().toISOString(),
-        sport, callups: (body.callups ?? []).map((c: any) => ({ player_id: c.player_id, player_name: null, status: c.status === 'not_called' ? 'not_called' : 'called', guardian_response: 'pending', responded_at: null })),
+        ...openFields(body), callups: (body.callups ?? []).map((c: any) => ({ player_id: c.player_id, player_name: null, status: c.status === 'not_called' ? 'not_called' : 'called', guardian_response: 'pending', responded_at: null })),
         attendance: [], lineup: [], actions: [], player_stats: [],
       }
       events[id] = e

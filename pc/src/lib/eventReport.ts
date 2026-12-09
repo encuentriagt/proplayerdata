@@ -38,7 +38,7 @@ const ATTENDED: AttendanceStatus[] = ['present', 'late']
  */
 export function buildMatchReport(ev: EventDetail, roster: RosterEntry[]): MatchReport {
   const isMatch = ev.type === 'match'
-  const types: StatType[] = isMatch ? ev.sport.stat_types ?? [] : []
+  const types: StatType[] = isMatch ? ev.sport?.stat_types ?? [] : []
   const columns = visibleStatTypes(types).filter((t) => t.code !== CONCEDED)
     .sort((a, b) => (ORDER[a.code] ?? 2) - (ORDER[b.code] ?? 2))
     .map((t) => ({ code: t.code, label: statLabel(t) }))
@@ -62,7 +62,7 @@ export function buildMatchReport(ev: EventDetail, roster: RosterEntry[]): MatchR
     ...callups.keys(), ...att.keys(), ...lineup.keys(), ...ps.keys(),
   ])
   const nameOf = (id: number) => byId.get(id)?.full_name ?? callups.get(id)?.player_name ?? att.get(id)?.player_name ?? lineup.get(id)?.player_name ?? `Jugador ${id}`
-  const positions = ev.sport.positions ?? []
+  const positions = ev.sport?.positions ?? []
 
   const rows: MatchReportRow[] = [...ids].map((id) => {
     const r = byId.get(id), l = lineup.get(id), a = att.get(id), p = ps.get(id)

@@ -20,11 +20,11 @@ import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
 const ScoringLocked = createContext(false)
 
 export function MatchSheetTab({ event }: { event: EventDetail }) {
-  const roster = useRoster(event.team_id)
+  const roster = useRoster(event.team_id ?? undefined)
   if (roster.isLoading) return <Spinner />
   if (roster.isError) return <ErrorAlert error={roster.error} />
   if (event.forfeit) return <ForfeitSheet event={event} />
-  return <Sheet event={event} roster={roster.data ?? []} sport={event.sport} />
+  return <Sheet event={event} roster={roster.data ?? []} sport={event.sport!} />
 }
 
 /**
@@ -48,7 +48,7 @@ function ForfeitSheet({ event }: { event: EventDetail }) {
   )
 }
 
-function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEntry[]; sport: EventDetail['sport'] }) {
+function Sheet({ event, roster, sport }: { event: EventDetail; roster: RosterEntry[]; sport: NonNullable<EventDetail['sport']> }) {
   const { slug } = useOrg()
   // Sin ficha guardada, los minutos de titulares y cambios se calculan desde el inicio.
   const serverState = useMemo(() => { const st = sheetFromEvent(event, roster); return event.lineup.length ? st : withMinutes(st) }, [event, roster])

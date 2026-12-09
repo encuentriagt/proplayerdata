@@ -17,6 +17,7 @@ import type { EventType, PcEvent } from '../lib/types'
 import { EventCard } from '../components/EventCard'
 import { TeamPicker } from '../components/TeamPicker'
 import { Empty, ErrorAlert, PageHeader, Spinner } from '../components/ui'
+import { audienceLabel, inTeams } from '../lib/openTraining'
 
 type View = 'mes' | 'semana' | 'lista'
 const WEEK = { weekStartsOn: 1 as const }
@@ -50,13 +51,13 @@ export function Calendar() {
     return ids.length === sport.teamIds.size ? [] : ids
   }, [params, sport.teamIds])
   const teamId = teamIds.length === 1 ? teamIds[0] : undefined
-  const events = useEvents({ from: ymd(from), to: ymd(to), team_id: teamId, type, sport_id: sport.selected?.id ?? -1 })
+  const events = useEvents({ from: ymd(from), to: ymd(to), team_id: teamId, type, sport_id: !sport.selected ? -1 : teamId ? sport.selected.id : undefined }) // sin sport_id: incluye entrenos abiertos
   const shown = useMemo(() => {
     // Solo los equipos de la temporada elegida
-    const list = (events.data ?? []).filter((e) => sport.teamIds.has(e.team_id))
+    const list = (events.data ?? []).filter((e) => inTeams(sport.teamIds, e))
     if (teamIds.length < 2) return list
     const keep = new Set(teamIds)
-    return list.filter((e) => keep.has(e.team_id))
+    return list.filter((e) => e.team_id !== null && keep.has(e.team_id))
   }, [events.data, teamIds, sport.teamIds])
   const teamColor = useMemo(() => new Map(sport.teams.map((t) => [t.id, t.color])), [sport.teams])
   const manyTeams = teamIds.length !== 1 && sport.teams.length > 1
@@ -152,12 +153,12 @@ function GridView({ events, from, to, anchor, compact, teamColor, showTeam }: { 
               <ul className="space-y-1">
                 {list.map((e) => (
                   <li key={e.id}>
-                    <Link to={`/${slug}/eventos/${e.id}`} title={[e.team_name, eventTitle(e)].filter(Boolean).join(' · ')}
-                      style={showTeam && teamColor.get(e.team_id) ? { borderLeft: `3px solid ${teamColor.get(e.team_id)}` } : undefined}
+                    <Link to={`/${slug}/eventos/${e.id}`} title={[audienceLabel(e), eventTitle(e)].filter(Boolean).join(' · ')}
+                      style={showTeam && e.team_id !== null && teamColor.get(e.team_id) ? { borderLeft: `3px solid ${teamColor.get(e.team_id)}` } : undefined}
                       className={`block truncate rounded-md px-1.5 py-0.5 text-xs font-semibold ${EVENT_TYPE_COLOR[e.type]} ${e.status === 'cancelled' ? 'line-through opacity-50' : ''}`}>
                       {e.starts_at && !e.time_pending && format(toGt(e.starts_at), 'HH:mm')} {eventTitle(e)}
                       {e.status === 'finished' && e.score_us !== null && ` · ${e.score_us}–${e.score_them}${e.shootout ? ` (${penaltiesText(e)})` : ''}`}
-                      {showTeam && e.team_name && <span className="block truncate font-normal opacity-80">{e.team_name}</span>}
+                      {showTeam && audienceLabel(e) && <span className="block truncate font-normal opacity-80">{audienceLabel(e)}</span>}
                     </Link>
                   </li>
                 ))}

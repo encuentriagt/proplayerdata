@@ -4,6 +4,7 @@ import { capitalize, fmt } from '../lib/dates'
 import { CHIP, EVENT_TYPE, EVENT_TYPE_COLOR, HOME_AWAY, eventTitle, forfeitText, penaltiesText, scoreLabel } from '../lib/labels'
 import { useOrg } from '../lib/org'
 import type { PcEvent } from '../lib/types'
+import { audienceLabel } from '../lib/openTraining'
 
 /** ¿Partido ya jugado, publicado y sin resultado? */
 export function isPendingSheet(ev: PcEvent): boolean {
@@ -71,7 +72,7 @@ export function EventCard({ ev, showDate = true, showType = true, variant = 'lin
           <p className={`text-sm ${pending ? 'text-warn-ink' : 'text-muted'}`}>
             {when}
             {showType && <span className={`chip ml-2 align-middle ${EVENT_TYPE_COLOR[ev.type]}`}>{ev.type === 'training' ? 'Entreno' : EVENT_TYPE[ev.type]}</span>}
-            {ev.team_name && ev.type !== 'match' && <span className="ml-1"> · {ev.team_name}</span>}
+            {audienceLabel(ev) && ev.type !== 'match' && <span className="ml-1"> · {audienceLabel(ev)}</span>}
           </p>
           {chip && <span className={`chip shrink-0 ${chip.cls}`}>{chip.label}</span>}
         </div>

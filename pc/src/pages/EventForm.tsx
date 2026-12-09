@@ -8,6 +8,7 @@ import { EVENT_TYPE } from '../lib/labels'
 import { pcPath, useOrg } from '../lib/org'
 import { useEvent, usePcMutation, useRoster, useTeams } from '../lib/queries'
 import { MAX_SERIES, seriesDates, trainingNoticeText } from '../lib/recurrence'
+import { AUDIENCE_NAME, isOpenAudience, useOpenTrainingPlayers } from '../lib/openTraining'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { RecurrenceFields, type Recurrence } from '../components/RecurrenceFields'
 import { useSport } from '../lib/sport'
@@ -30,7 +31,7 @@ interface FormState {
 export function EventFormPage() {
   const { id } = useParams()
   const editing = !!id
-  const { slug } = useOrg()
+  const { slug, can } = useOrg()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const teams = useTeams()
@@ -65,7 +66,7 @@ export function EventFormPage() {
     const e = existing.data
     if (!e) return
     setF({
-      team_id: String(e.team_id), type: e.type, starts_at: e.time_pending && e.starts_at ? `${toInputValue(e.starts_at).slice(0, 10)}T` : toInputValue(e.starts_at), ends_at: toInputValue(e.ends_at),
+      team_id: isOpenAudience(e.audience) ? e.audience : e.team_id === null ? 'all' : String(e.team_id), type: e.type, starts_at: e.time_pending && e.starts_at ? `${toInputValue(e.starts_at).slice(0, 10)}T` : toInputValue(e.starts_at), ends_at: toInputValue(e.ends_at),
       title: e.title ?? '', location: e.location ?? '', opponent_name: e.opponent_name ?? '', home_away: e.home_away ?? '', notes: e.notes ?? '',
     })
   }, [existing.data])
@@ -75,6 +76,9 @@ export function EventFormPage() {
   }, [teamOptions, editing, f.team_id])
 
   const isMatch = f.type === 'match'
+  // «Todos los jugadores» / «Sin equipo»: solo entrenos (v1.41).
+  const audience = f.type === 'training' && isOpenAudience(f.team_id) ? f.team_id : null
+  const showOpen = f.type === 'training' && (editing ? !!audience : can.create_open_trainings !== false)
   const [startDate = '', startTime = ''] = f.starts_at.split('T')
   const startOk = !!startDate && !!startTime
   // Borrador: equipo y fecha. Hora, rival y convocados se agregan después.
@@ -83,7 +87,8 @@ export function EventFormPage() {
   // Partido: sin fin, condición ni título (el título es siempre "Equipo vs Rival"). No se envían esos campos,
   // así al editar no se borra lo que tuviera un partido anterior.
   const body = () => ({
-    ...(editing ? {} : { team_id: Number(f.team_id) }),
+    // Entreno abierto (v1.41): sin team_id, con audience «all» o «no_team».
+    ...(editing ? {} : audience ? { audience } : { team_id: Number(f.team_id) }),
     type: f.type,
     // "yyyy-MM-ddTHH:mm" → "yyyy-MM-dd HH:mm" (hora de Guatemala). Borrador sin hora: solo la fecha + time_pending.
     starts_at: startTime ? fromInputValue(f.starts_at) : startDate || null,
@@ -100,8 +105,10 @@ export function EventFormPage() {
   const isTraining = f.type === 'training'
   // Convocar en el formulario: al crear partido o entreno, y al editar un borrador de partido.
   const withCallups = (!editing && (isMatch || isTraining)) || (isMatch && isDraft)
-  const roster = useRoster(withCallups && f.team_id ? Number(f.team_id) : undefined)
-  const activePlayers = (roster.data ?? []).filter((p) => p.active)
+  const roster = useRoster(withCallups && f.team_id && !audience ? Number(f.team_id) : undefined)
+  const pool = useOpenTrainingPlayers(withCallups ? audience : null, teams.data ?? [])
+  const activePlayers = audience ? pool.players : (roster.data ?? []).filter((p) => p.active)
+  const playersLoading = audience ? pool.isLoading : roster.isLoading
   const [showCallups, setShowCallups] = useState(false)
   const [called, setCalled] = useState<number[]>([])
   const loadedCallups = useRef(false)
@@ -183,14 +190,14 @@ export function EventFormPage() {
   const seriesOk = seriesCount > 0 && seriesCount <= MAX_SERIES && !seriesInPast
   // Confirmación antes de crear entrenos: muestra el aviso que recibirán los padres (sin nombres de jugadores).
   const [confirmTraining, setConfirmTraining] = useState(false)
-  const teamName = teamOptions.find((t) => String(t.id) === f.team_id)?.name ?? 'el equipo'
+  const teamName = audience ? AUDIENCE_NAME[audience] : teamOptions.find((t) => String(t.id) === f.team_id)?.name ?? 'el equipo'
   const noticeDates = isSeries ? seriesDates(startDate, seriesUntil, rec.weekdays) : startDate ? [startDate] : []
-  const notice = startTime && noticeDates.length ? trainingNoticeText({ team: teamName, dates: noticeDates, weekdays: rec.weekdays, time: startTime }) : ''
+  const notice = startTime && noticeDates.length ? trainingNoticeText({ team: teamName, dates: noticeDates, weekdays: rec.weekdays, time: startTime, open: !!audience }) : ''
 
   const createSeries = usePcMutation<void, { count: number }>({
     method: 'POST', path: 'events/series', idempotent: true, invalidate: [['events']],
     body: () => ({
-      team_id: Number(f.team_id), type: 'training', from: startDate, until: seriesUntil, weekdays: rec.weekdays, time: startTime,
+      ...(audience ? { audience } : { team_id: Number(f.team_id) }), type: 'training', from: startDate, until: seriesUntil, weekdays: rec.weekdays, time: startTime,
       location: f.location.trim() || null, notes: f.notes.trim() || null, title: f.title.trim() || null,
       callups: callupsBody(), // los mismos convocados en todos los entrenos de la serie
       notify: true, // aviso general a los padres (sin nombres); la API lo usará cuando lo tenga
@@ -229,7 +236,13 @@ export function EventFormPage() {
 
         <SelectField label="Equipo" value={f.team_id} onChange={(e) => set('team_id', e.target.value)} disabled={editing} required error={err('team_id')}>
           <option value="">Elija un equipo</option>
-          {teamOptions.map((t) => <option key={t.id} value={t.id}>{t.name}{t.category ? ` · ${t.category}` : ''}</option>)}
+          {showOpen && <optgroup label="Entreno abierto">
+            <option value="all">Todos los jugadores</option>
+            <option value="no_team">Sin equipo (jugadores independientes)</option>
+          </optgroup>}
+          {showOpen
+            ? <optgroup label="Equipos">{teamOptions.map((t) => <option key={t.id} value={t.id}>{t.name}{t.category ? ` · ${t.category}` : ''}</option>)}</optgroup>
+            : teamOptions.map((t) => <option key={t.id} value={t.id}>{t.name}{t.category ? ` · ${t.category}` : ''}</option>)}
         </SelectField>
 
         {showTypePicker && <fieldset>
@@ -272,8 +285,8 @@ export function EventFormPage() {
               </button>
             </div>
             {showCallups && (
-              roster.isLoading ? <Spinner /> : !activePlayers.length ? (
-                <p className="mt-2 text-sm text-black/60">El equipo no tiene jugadores activos.</p>
+              playersLoading ? <Spinner /> : !activePlayers.length ? (
+                <p className="mt-2 text-sm text-black/60">{audience === 'no_team' ? 'No hay jugadores sin equipo.' : audience ? 'No hay jugadores activos.' : 'El equipo no tiene jugadores activos.'}</p>
               ) : (
                 <>
                   {/* Al crear o editar el evento sí se puede convocar a todos de una vez (pedido del dueño);
@@ -282,21 +295,29 @@ export function EventFormPage() {
                     <button type="button" className="btn-ghost min-h-9 text-sm" disabled={called.length === activePlayers.length}
                       onClick={() => setCalled(activePlayers.map((p) => p.id))}>Convocar a todos</button>
                   </div>
-                  <ul className="mt-1 max-h-80 divide-y divide-black/5 overflow-y-auto">
-                    {activePlayers.map((p) => (
-                      <li key={p.id}>
-                        <label className="flex min-h-12 cursor-pointer items-center gap-3 py-1">
-                          <input type="checkbox" className="size-5 accent-[var(--org-accent)]" checked={called.includes(p.id)}
-                            onChange={(e) => setCalled((c) => (e.target.checked ? [...c, p.id] : c.filter((x) => x !== p.id)))} />
-                          <Avatar name={p.full_name} url={p.photo_url} size={32} />
-                          <span className="min-w-0 flex-1 truncate">
-                            {p.jersey_number !== null && <span className="text-black/50">#{p.jersey_number} </span>}{p.full_name}
-                          </span>
-                          <span className="text-xs text-black/50">{p.position?.name}</span>
-                        </label>
-                      </li>
+                  <div className="mt-1 max-h-96 overflow-y-auto">
+                    {/* Entreno abierto: agrupados por equipo y al final «Sin equipo» */}
+                    {(audience ? pool.groups : [{ key: 'team', name: '', players: activePlayers }]).map((g) => (
+                      <section key={g.key} aria-label={g.name || undefined}>
+                        {g.name && <h3 className="sticky top-0 z-[1] bg-white/95 py-1.5 text-xs font-bold uppercase tracking-wide text-black/60">{g.name} <span className="font-normal">({g.players.length})</span></h3>}
+                        <ul className="divide-y divide-black/5">
+                          {g.players.map((p) => (
+                            <li key={p.id}>
+                              <label className="flex min-h-12 cursor-pointer items-center gap-3 py-1">
+                                <input type="checkbox" className="size-5 accent-[var(--org-accent)]" checked={called.includes(p.id)}
+                                  onChange={(e) => setCalled((c) => (e.target.checked ? [...c, p.id] : c.filter((x) => x !== p.id)))} />
+                                <Avatar name={p.full_name} url={p.photo_url} size={32} />
+                                <span className="min-w-0 flex-1 truncate">
+                                  {p.jersey_number !== null && <span className="text-black/50">#{p.jersey_number} </span>}{p.full_name}
+                                </span>
+                                <span className="text-xs text-black/50">{p.position?.name}</span>
+                              </label>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
                     ))}
-                  </ul>
+                  </div>
                 </>
               )
             )}

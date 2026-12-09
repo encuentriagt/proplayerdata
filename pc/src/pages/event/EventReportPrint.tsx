@@ -1,6 +1,7 @@
 import { fmt } from '../../lib/dates'
 import { ATTENDANCE, CALLUP, HOME_AWAY, forfeitText } from '../../lib/labels'
 import { CONCEDED } from '../../lib/matchSheet'
+import { audienceLabel } from '../../lib/openTraining'
 import { RATING_ATTRS, ratingsFromEvent } from '../../lib/ratings'
 import type { MatchReport, MatchReportRow, ReportGroup } from '../../lib/eventReport'
 import type { Branding, EventDetail } from '../../lib/types'
@@ -23,9 +24,9 @@ export function fileSafe(s: string | null | undefined): string {
  * Nombre del archivo (fecha de la actividad):
  * partido → Reporte_Sub-15MasculinoVSLiceoUno_2026-12-02 · entreno → Reporte_Sub-15Masculino_Entreno_2026-11-26
  */
-export function eventReportFileName(e: Pick<EventDetail, 'type' | 'starts_at' | 'team_name' | 'opponent_name'>, now: Date): string {
+export function eventReportFileName(e: Pick<EventDetail, 'type' | 'starts_at' | 'team_name' | 'opponent_name' | 'audience' | 'audience_name'>, now: Date): string {
   const date = fmt(e.starts_at ?? now, 'yyyy-MM-dd')
-  const team = fileSafe(e.team_name) || 'Equipo'
+  const team = fileSafe(audienceLabel(e)) || 'Equipo'
   return e.type === 'match'
     ? `Reporte_${team}VS${fileSafe(e.opponent_name) || 'Rival'}_${date}`
     : `Reporte_${team}_Entreno_${date}`
@@ -37,11 +38,11 @@ export function eventReportFileName(e: Pick<EventDetail, 'type' | 'starts_at' | 
  */
 export function EventReportPrint({ branding, event, report, generatedAt }: { branding: Branding; event: EventDetail; report: MatchReport; generatedAt: Date }) {
   const date = event.starts_at ? fmt(event.starts_at, "d 'de' MMM yyyy, HH:mm") : 'Sin fecha'
-  const team = event.team_name ?? 'Nosotros'
+  const team = audienceLabel(event) ?? 'Nosotros'
   const rival = event.opponent_name ?? 'Rival'
   const so = event.shootout
   const m = report.isMatch
-  const chips: [string, string][] = [['Fecha', date], ['Equipo', team], ['Deporte', event.sport.name]]
+  const chips: [string, string][] = [['Fecha', date], ['Equipo', team], ...(event.sport ? [['Deporte', event.sport.name] as [string, string]] : [])]
   if (event.location) chips.push(['Lugar', event.location])
   if (m && event.home_away) chips.push(['Condición', HOME_AWAY[event.home_away]])
   if (report.duration) chips.push(['Duración', `${report.duration} min`])
@@ -56,7 +57,7 @@ export function EventReportPrint({ branding, event, report, generatedAt }: { bra
       <ReportStyles footer={`${branding.name}${event.starts_at ? ` · ${fmt(event.starts_at, "d 'de' MMM yyyy")}` : ''}`} />
       <style>{CSS}</style>
       <ReportHero branding={branding} title={m ? 'Informe del partido' : 'Informe del entreno'} generatedAt={generatedAt} chips={m ? chips : chips.filter(([k]) => k !== 'Equipo')}>
-        {!m && <p className="mr-sub">{event.display_title}{event.team_name && !event.display_title.includes(event.team_name) ? ` · ${event.team_name}` : ''}</p>}
+        {!m && <p className="mr-sub">{event.display_title}{audienceLabel(event) && !event.display_title.includes(audienceLabel(event)!) ? ` · ${audienceLabel(event)}` : ''}</p>}
         {m && <div className="mr-score" aria-label={`${team} ${event.score_us ?? 0}, ${rival} ${event.score_them ?? 0}`}>
           <span className="tm">{team}</span>
           <b>{event.score_us ?? '–'}</b><i>–</i><b>{event.score_them ?? '–'}</b>

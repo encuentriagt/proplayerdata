@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Star } from 'lucide-react'
 import { ratingsFromEvent, ratingsPayload, sameRatings, type RatingCode, type RatingsState } from '../../lib/ratings'
-import { usePcMutation, useRoster } from '../../lib/queries'
+import { usePcMutation } from '../../lib/queries'
+import { useEventRoster } from '../../lib/openTraining'
 import type { EventDetail } from '../../lib/types'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -12,7 +13,7 @@ import { RatingGrid } from '../../components/RatingGrid'
  * Misma API que en partidos (`PUT events/{id}/player-ratings`); los padres la ven en la App.
  */
 export function TrainingRatingsTab({ event }: { event: EventDetail }) {
-  const roster = useRoster(event.team_id)
+  const roster = useEventRoster(event)
   const initial = useMemo(() => ratingsFromEvent(event.player_ratings), [event.player_ratings])
   const [ratings, setRatings] = useState<RatingsState>(initial)
   useEffect(() => setRatings(initial), [initial])

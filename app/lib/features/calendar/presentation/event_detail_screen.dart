@@ -19,6 +19,8 @@ import 'calendar_screen.dart' show limitText;
 import 'callup_answer.dart';
 import 'result_hero.dart';
 import 'stat_icon.dart';
+import '../report/match_report_screen.dart';
+import '../share/share_button.dart';
 
 /// Detalle de un evento: datos generales y, por cada hijo convocado,
 /// convocatoria, asistencia, minutos y estadísticas.
@@ -84,6 +86,9 @@ class EventDetailScreen extends ConsumerWidget {
               )
             else
               const SizedBox(height: 16),
+            // «Compartir resultado», justo debajo del marcador (v3 · 11).
+            for (final id in childIds)
+              _ShareFor(eventId: eventId, childId: id, event: event),
             if (event != null)
               _Header(event: event, children: children, showScore: !showHero)
             else if (firstDetail is AsyncError)
@@ -108,6 +113,16 @@ class EventDetailScreen extends ConsumerWidget {
                 childId: id,
                 child: children.where((c) => c.id == id).firstOrNull,
                 sportCode: event?.sport?.code,
+                event: event,
+              ),
+            // Informe PDF, hasta abajo de todo (pedido del dueño).
+            for (final id in childIds)
+              _ReportButton(
+                eventId: eventId,
+                childId: id,
+                child: children.where((c) => c.id == id).firstOrNull,
+                showName: childIds.length > 1,
+                event: event,
               ),
           ],
         ),
@@ -250,6 +265,132 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// Botón «Compartir resultado» de un hijo, si el partido ya terminó.
+class _ShareFor extends ConsumerWidget {
+  const _ShareFor({required this.eventId, required this.childId, this.event});
+
+  final int eventId;
+  final int childId;
+  final CalendarEvent? event;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final d = switch (ref.watch(
+      childEventProvider((childId: childId, eventId: eventId)),
+    )) {
+      AsyncData(:final value) => value,
+      _ => null,
+    };
+    if (d == null || !canShareMatch(d)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: ShareResultButton(detail: d, childId: childId, preview: event),
+    );
+  }
+}
+
+/// «DESCARGAR INFORME DEL PARTIDO»: tarjeta de tinta con el ícono en oro.
+/// Solo si el partido terminó y el coach llenó la ficha de ese hijo.
+class _ReportButton extends ConsumerWidget {
+  const _ReportButton({
+    required this.eventId,
+    required this.childId,
+    required this.child,
+    required this.showName,
+    this.event,
+  });
+
+  final int eventId;
+  final int childId;
+  final Child? child;
+  final bool showName;
+  final CalendarEvent? event;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Con error (p. ej. fuera del plan) no hay botón: lo explica la ficha.
+    final d = switch (ref.watch(
+      childEventProvider((childId: childId, eventId: eventId)),
+    )) {
+      AsyncData(:final value) => value,
+      _ => null,
+    };
+    if (d == null || !canDownloadMatchReport(d)) return const SizedBox.shrink();
+    final name = child?.firstName;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Semantics(
+        button: true,
+        label: showName && name != null
+            ? 'Descargar informe del partido de $name en PDF'
+            : 'Descargar informe del partido en PDF',
+        excludeSemantics: true,
+        child: Material(
+          color: PpdColors.ink,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MatchReportScreen(
+                  childId: childId,
+                  eventId: eventId,
+                  preview: event,
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: const BoxDecoration(
+                      color: PpdColors.gold,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.picture_as_pdf,
+                      color: PpdColors.ink,
+                      size: 26,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'DESCARGAR INFORME',
+                          style: PpdType.headline(24, color: Colors.white),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          [
+                            'Todo el partido en PDF',
+                            if (showName && name != null) name,
+                          ].join(' · '),
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: .7),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.download_rounded, color: PpdColors.gold),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Score extends StatelessWidget {
   const _Score({
     required this.us,
@@ -321,12 +462,14 @@ class _ChildSection extends ConsumerWidget {
     required this.childId,
     required this.child,
     this.sportCode,
+    this.event,
   });
 
   final int eventId;
   final int childId;
   final Child? child;
   final String? sportCode;
+  final CalendarEvent? event;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -362,6 +505,7 @@ class _ChildSection extends ConsumerWidget {
                 childId: childId,
                 childName: c?.firstName ?? 'Su hijo',
                 sportCode: sportCode ?? value.event.sport?.code,
+                event: event,
               ),
               AsyncError(:final error)
                   when error is ApiException && error.code == 'plan_limit' =>
@@ -387,12 +531,16 @@ class _ChildData extends StatelessWidget {
     required this.childId,
     required this.childName,
     this.sportCode,
+    this.event,
   });
 
   final ChildEventDetail detail;
   final int childId;
   final String childName;
   final String? sportCode;
+
+  /// El partido del calendario (deporte, equipo, colegio) para el informe.
+  final CalendarEvent? event;
 
   @override
   Widget build(BuildContext context) {

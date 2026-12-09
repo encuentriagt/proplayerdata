@@ -6,6 +6,8 @@ import '../../../core/theme/typography.dart';
 import '../../../core/time/guatemala_time.dart';
 import '../../../core/widgets/sport_icon.dart';
 import '../data/event_models.dart';
+import '../share/share_button.dart';
+import '../share/share_sheet.dart';
 
 /// Color por tipo de actividad.
 Color eventColor(CalendarEvent e) {
@@ -144,6 +146,23 @@ class EventTile extends StatelessWidget {
                             ],
                           ),
                         ),
+                      // Partido terminado: «Compartir» (versión compacta).
+                      if (e.isMatch &&
+                          !e.isCancelled &&
+                          (e.hasResult || e.forfeit != null) &&
+                          e.calledChildren.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: SharePill(
+                              label:
+                                  'Compartir el partido contra '
+                                  '${e.opponentName ?? 'el rival'}',
+                              onTap: () => _share(context, e),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -154,6 +173,42 @@ class EventTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Con un hijo abre la hoja; con varios, primero pregunta de quién.
+Future<void> _share(BuildContext context, CalendarEvent e) async {
+  final kids = e.calledChildren;
+  var childId = kids.first.childId;
+  if (kids.length > 1) {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                '¿El partido de quién?',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+              ),
+            ),
+            for (final c in kids)
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(c.firstName),
+                onTap: () => Navigator.of(context).pop(c.childId),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    childId = picked;
+  }
+  if (!context.mounted) return;
+  await showShareSheet(context, childId: childId, eventId: e.id, preview: e);
 }
 
 class _TypeChip extends StatelessWidget {

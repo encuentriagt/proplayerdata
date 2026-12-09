@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_exception.dart';
+
 import '../../../core/time/guatemala_time.dart';
 import '../../children/application/children_providers.dart';
 import '../data/calendar_repository.dart';
@@ -108,4 +110,15 @@ final childEventProvider =
       (ref, key) => ref
           .watch(calendarRepositoryProvider)
           .childEvent(key.childId, key.eventId),
+      retry: _retryNetworkOnly,
     );
+
+/// Reintenta solo fallas de red o del servidor (5xx), pocas veces. Una
+/// respuesta como «fuera del plan» (403) o «no existe» (404) no cambia al
+/// reintentar: se muestra de una vez.
+Duration? _retryNetworkOnly(int count, Object error) {
+  if (error is ApiException && error.status >= 400 && error.status < 500) {
+    return null;
+  }
+  return count < 3 ? Duration(milliseconds: 400 * (1 << count)) : null;
+}

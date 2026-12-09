@@ -13,6 +13,7 @@ import { SportSwitcher } from '../components/SportSwitcher'
 import { SeasonSwitcher } from '../components/SeasonSwitcher'
 import { EventCard } from '../components/EventCard'
 import { Empty, ErrorAlert, Spinner } from '../components/ui'
+import { inTeams } from '../lib/openTraining'
 
 export function Home() {
   const { slug } = useOrg()
@@ -21,12 +22,12 @@ export function Home() {
   const { selected, sports, loading: sportsLoading, pastSeason, teamIds } = useSport()
   const { can } = useOrg()
   // Sin deporte elegido no se pide nada (evita mezclar deportes).
-  const events = useEvents({ from: ymd(today), to: ymd(addDays(today, 21)), sport_id: selected?.id ?? -1 })
+  const events = useEvents({ from: ymd(today), to: ymd(addDays(today, 21)), sport_id: selected ? undefined : -1 }) // sin sport_id: incluye entrenos abiertos
   const pendingQ = usePendingSheets(selected?.id ?? -1)
 
   const now = Date.now()
-  const pending = [...(pendingQ.data ?? [])].filter((e) => teamIds.has(e.team_id)).reverse() // de la temporada elegida; el más reciente primero
-  const upcoming = (events.data ?? []).filter((e) => teamIds.has(e.team_id) && e.status !== 'cancelled' && !!e.starts_at && new Date(e.starts_at).getTime() >= now).slice(0, 8)
+  const pending = [...(pendingQ.data ?? [])].filter((e) => inTeams(teamIds, e)).reverse() // de la temporada elegida; el más reciente primero
+  const upcoming = (events.data ?? []).filter((e) => inTeams(teamIds, e) && e.status !== 'cancelled' && !!e.starts_at && new Date(e.starts_at).getTime() >= now).slice(0, 8)
 
   const first = session?.user.name.split(' ')[0] ?? ''
 

@@ -41,6 +41,8 @@ export interface OrgPermissions {
   /** Solo admin: registrar jugador sin equipo. */
   create_players_without_team: boolean
   director_scope: { sport_ids: number[]; team_ids: number[] } | null
+  /** v1.41: crear entrenos «Todos los jugadores» / «Sin equipo» (admin, director y coach). */
+  create_open_trainings?: boolean
   /** Ver el dashboard de reportes (pedido al backend; si no viene, se usa manage_seasons = admin). */
   view_reports?: boolean
 }
@@ -161,10 +163,16 @@ export type EventType = 'match' | 'training' | 'other'
 export type EventStatus = 'scheduled' | 'finished' | 'cancelled'
 export type HomeAway = 'home' | 'away' | 'neutral'
 
+/** v1.41: a quién va el entreno. `all` y `no_team` = entreno abierto (sin equipo: team_id y team_name null). */
+export type Audience = 'team' | 'all' | 'no_team'
+
 export interface PcEvent {
   id: number
-  team_id: number
+  team_id: number | null
   team_name: string | null
+  audience?: Audience
+  /** «Todos los jugadores» / «Sin equipo» (v1.41); null en eventos de un equipo. */
+  audience_name?: string | null
   type: EventType
   title: string | null
   display_title: string
@@ -247,7 +255,8 @@ export interface ShootoutKick { player_id: number; scored: boolean }
 export interface Shootout { score_us: number; score_them: number; kicks: ShootoutKick[] }
 
 export interface EventDetail extends PcEvent {
-  sport: Sport & { positions: Position[]; stat_types: StatType[] }
+  /** null en entrenos abiertos (v1.41). */
+  sport: (Sport & { positions: Position[]; stat_types: StatType[] }) | null
   callups: { player_id: number; player_name: string | null; status: CallupStatus; guardian_response: GuardianResponse; responded_at: string | null
     /** Cómo va y cómo regresa (lo responde el padre en la App, v1.25). null si respondió «No asiste». */
     transport_to?: TransportMode | null

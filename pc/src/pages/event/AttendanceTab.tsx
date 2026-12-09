@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ATTENDANCE, ATTENDANCE_ORDER } from '../../lib/labels'
-import { usePcMutation, useRoster } from '../../lib/queries'
+import { usePcMutation } from '../../lib/queries'
+import { useEventRoster } from '../../lib/openTraining'
 import type { AttendanceStatus, EventDetail } from '../../lib/types'
 import { Check, X } from 'lucide-react'
 import { Alert, Empty, ErrorAlert, Spinner } from '../../components/ui'
@@ -8,7 +9,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { ArrivalLegend, PlayerArrival } from '../../components/PlayerArrival'
 
 export function AttendanceTab({ event }: { event: EventDetail }) {
-  const roster = useRoster(event.team_id)
+  const roster = useEventRoster(event)
   const initial = useMemo(() => Object.fromEntries(event.attendance.map((a) => [a.player_id, a.status])) as Record<number, AttendanceStatus>, [event.attendance])
   // Sin clave = sin marcar. Se puede quitar una marca tocando de nuevo el botón elegido.
   const [sel, setSel] = useState<Partial<Record<number, AttendanceStatus>>>(initial)

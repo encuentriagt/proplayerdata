@@ -1,9 +1,10 @@
 import type { EventDetail } from './types'
 
-export type StepTab = 'convocatoria' | 'asistencia' | 'ficha'
-export const STEP_LABEL: Record<StepTab, string> = { convocatoria: 'Convocatoria', asistencia: 'Asistencia', ficha: 'Ficha del partido' }
+/** `evaluacion`: paso 3 del entreno (evaluación del coach, sin marcador). */
+export type StepTab = 'convocatoria' | 'asistencia' | 'ficha' | 'evaluacion'
+export const STEP_LABEL: Record<StepTab, string> = { convocatoria: 'Convocatoria', asistencia: 'Asistencia', ficha: 'Ficha del partido', evaluacion: 'Evaluación' }
 
-type Ev = Pick<EventDetail, 'callups' | 'attendance' | 'result_published_at'> & { type?: EventDetail['type']; forfeit?: EventDetail['forfeit'] }
+type Ev = Pick<EventDetail, 'callups' | 'attendance' | 'result_published_at'> & { type?: EventDetail['type']; forfeit?: EventDetail['forfeit']; player_ratings?: EventDetail['player_ratings'] }
 
 /** Paso 1 listo: hay al menos un convocado guardado. */
 export function callupsDone(e: Ev): boolean {
@@ -26,6 +27,7 @@ export function attendanceDone(e: Ev): boolean {
 }
 
 export function stepDone(e: Ev, tab: StepTab): boolean {
+  if (tab === 'evaluacion') return (e.player_ratings?.length ?? 0) > 0
   return tab === 'convocatoria' ? callupsDone(e) : tab === 'asistencia' ? attendanceDone(e) : !!e.result_published_at
 }
 
@@ -38,6 +40,6 @@ export function missingStep(e: Ev, tab: StepTab): StepTab | null {
   // Ganado o perdido por default: la ficha es nula (solo se muestra el resultado), no depende de los pasos.
   if (tab === 'ficha' && e.forfeit) return null
   if (!callupsDone(e)) return 'convocatoria'
-  if (tab === 'ficha' && !attendanceDone(e)) return 'asistencia'
+  if ((tab === 'ficha' || tab === 'evaluacion') && !attendanceDone(e)) return 'asistencia'
   return null
 }

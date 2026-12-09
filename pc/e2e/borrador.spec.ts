@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mockApi } from './mockApi'
-import { elegirHora, fechaHora } from './helpers'
+import { elegirFecha, elegirHora, fechaHora } from './helpers'
 
 /** Para publicar hace falta al menos un convocado (regla del dueño). */
 async function convocar(page: Page, nombre = 'Ana López') {
@@ -284,8 +284,13 @@ test('Entreno recurrente: lunes y miércoles por 1 mes, con vista previa', async
   await fechaHora(page, '2027-12-01', '15:30') // miércoles (fecha futura fija: la serie debe empezar hoy o después)
   await page.getByLabel('Lugar').fill('Gimnasio')
   await page.getByRole('checkbox', { name: 'Se repite' }).check()
-  // Por defecto, el día de la fecha elegida (miércoles) y "1 mes"; no hay "Fin de temporada"
+  // Al repetirse pide fecha de inicio y fecha final; por defecto, el día de la fecha elegida (miércoles) y sin fecha final
+  await expect(page.getByLabel('Fecha de inicio', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Fecha final', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'miércoles' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Elija la fecha final.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Crear entrenos' })).toBeDisabled()
+  await page.getByRole('button', { name: '1 mes' }).click()
   await expect(page.getByRole('button', { name: '1 mes' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: /Fin de temporada/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'lunes' }).click()
@@ -311,6 +316,26 @@ test('Entreno recurrente: lunes y miércoles por 1 mes, con vista previa', async
   expect(post.body).toMatchObject({ team_id: 1, type: 'training', from: '2027-12-01', until: '2028-01-01', weekdays: [1, 3], time: '15:30', location: 'Gimnasio', notify: true,
     callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] })
   expect(post.headers['idempotency-key']).toBeTruthy()
+})
+
+test('Entreno recurrente: la fecha final se elige en el calendario y no puede ser antes del inicio', async ({ page }) => {
+  const api = mockApi(page)
+  await entrar(page)
+  await page.goto('/colegio-demo/eventos/nuevo?tipo=training')
+  await fechaHora(page, '2027-12-01', '15:30') // miércoles
+  await page.getByRole('checkbox', { name: 'Se repite' }).check()
+  await convocar(page)
+  await elegirFecha(page, 'Fecha final', '2027-11-24')
+  await expect(page.getByText('La fecha final debe ser igual o posterior a la fecha de inicio.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Crear .*entrenos?$/ })).toBeDisabled()
+  await elegirFecha(page, 'Fecha final', '2027-12-15')
+  // mié 1, 8 y 15 de diciembre
+  await expect(page.getByText(/Se crearán 3 entrenos, cada miércoles, del Miércoles 1 de diciembre al Miércoles 15 de diciembre/)).toBeVisible()
+  await page.getByRole('button', { name: 'Crear 3 entrenos' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Crear 3 y avisar' }).click()
+  await expect(page.getByText('Se crearon 3 entrenos.')).toBeVisible()
+  const post = api.calls.find((c) => c.method === 'POST' && c.path.endsWith('/events/series'))!
+  expect(post.body).toMatchObject({ from: '2027-12-01', until: '2027-12-15', weekdays: [3] })
 })
 
 test('Entreno recurrente: sin días no se puede crear', async ({ page }) => {

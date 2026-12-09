@@ -12,8 +12,14 @@ function indiceMes(texto: string): number {
 
 /** Elige la fecha en el calendario propio y la hora en el selector, como lo haría una persona. */
 export async function fechaHora(page: Page, fecha: string, hora: string, labelHora = 'Hora') {
+  await elegirFecha(page, 'Fecha', fecha)
+  await elegirHora(page, labelHora, hora)
+}
+
+/** Abre el calendario del campo `label` y elige `fecha` ("yyyy-MM-dd"). */
+export async function elegirFecha(page: Page, label: string, fecha: string) {
   const d = parseISO(fecha)
-  await page.getByLabel('Fecha', { exact: true }).click()
+  await page.getByLabel(label, { exact: true }).click()
   const calendario = page.getByRole('dialog', { name: /Elegir fecha/ })
   const objetivo = d.getFullYear() * 12 + d.getMonth()
   for (let i = 0; i < 36; i++) {
@@ -23,7 +29,6 @@ export async function fechaHora(page: Page, fecha: string, hora: string, labelHo
   }
   await calendario.getByRole('button', { name: format(d, "d 'de' MMMM 'de' yyyy", { locale: es }), exact: true }).click()
   await expect(calendario).toHaveCount(0)
-  await elegirHora(page, labelHora, hora)
 }
 
 /** Selector de hora tipo Android: hora en el reloj, minutos, a. m./p. m. y Aceptar. `hora` en "HH:mm". */

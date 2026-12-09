@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BellRing } from 'lucide-react'
 import { CALLUP, GUARDIAN_RESPONSE } from '../../lib/labels'
-import { usePcMutation, useRoster } from '../../lib/queries'
+import { usePcMutation } from '../../lib/queries'
+import { useEventRoster } from '../../lib/openTraining'
 import type { CallupStatus, EventDetail, RosterEntry } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { PlayerArrival } from '../../components/PlayerArrival'
@@ -16,7 +17,7 @@ interface SaveResult { count: number; called?: number; newly_called: number[]; n
  * Entrenos: solo los convocados (no hay aviso de no convocado ni rectificación).
  */
 export function CallupsTab({ event }: { event: EventDetail }) {
-  const roster = useRoster(event.team_id)
+  const roster = useEventRoster(event)
   const isMatch = event.type === 'match'
   const initial = useMemo(() => {
     const m: Record<number, CallupStatus> = {}

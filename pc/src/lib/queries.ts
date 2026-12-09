@@ -9,7 +9,7 @@ import type {
 
 export interface Paged<T> { data: T[]; meta: { current_page: number; last_page: number; total: number } }
 
-function usePc() {
+export function usePc() {
   const { slug } = useOrg()
   return { slug, path: (p: string) => pcPath(slug, p) }
 }
@@ -62,7 +62,7 @@ export function useSeasonEvents(season: Season | null, params: { type?: EventTyp
     },
     enabled: enabled && !!season,
   })
-  const data = (q.data ?? []).filter((e) => teamIds.has(e.team_id)).sort((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
+  const data = (q.data ?? []).filter((e) => e.team_id === null || teamIds.has(e.team_id)).sort((a, b) => (b.starts_at ?? '').localeCompare(a.starts_at ?? ''))
   return { data, isLoading: q.isLoading, error: q.error, hasDates: true }
 }
 

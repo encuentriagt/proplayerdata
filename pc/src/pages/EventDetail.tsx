@@ -5,7 +5,8 @@ import { capitalize, fmt } from '../lib/dates'
 import { CHIP, EVENT_STATUS, EVENT_TYPE, EVENT_TYPE_COLOR, HOME_AWAY, eventTitle, forfeitText, penaltiesText, scoreLabel } from '../lib/labels'
 import { isPendingSheet } from '../components/EventCard'
 import { useOrg } from '../lib/org'
-import { useEvent, usePcMutation, useRoster } from '../lib/queries'
+import { useEvent, usePcMutation } from '../lib/queries'
+import { audienceLabel, useEventRoster } from '../lib/openTraining'
 import { buildMatchReport } from '../lib/eventReport'
 import { usePrintDocument } from '../lib/usePrintDocument'
 import { STEP_LABEL, missingStep, stepDone } from '../lib/eventSteps'
@@ -17,9 +18,10 @@ import { Alert, ErrorAlert, Spinner } from '../components/ui'
 import { CallupsTab } from './event/CallupsTab'
 import { AttendanceTab } from './event/AttendanceTab'
 import { MatchSheetTab } from './event/MatchSheetTab'
+import { TrainingRatingsTab } from './event/TrainingRatingsTab'
 
-type Tab = 'convocatoria' | 'asistencia' | 'ficha'
-const STEP_NUMBER: Record<Tab, number> = { convocatoria: 1, asistencia: 2, ficha: 3 }
+type Tab = 'convocatoria' | 'asistencia' | 'ficha' | 'evaluacion'
+const STEP_NUMBER: Record<Tab, number> = { convocatoria: 1, asistencia: 2, ficha: 3, evaluacion: 3 }
 
 export function EventDetailPage() {
   const { id } = useParams()
@@ -36,7 +38,7 @@ export function EventDetailPage() {
   // Aviso «llene primero el paso anterior» (paso bloqueado)
   const [lockPopup, setLockPopup] = useState<Tab | null>(null)
   // Informe (PDF) del partido o del entreno: se monta solo al imprimir.
-  const roster = useRoster(ev.data?.team_id)
+  const roster = useEventRoster(ev.data)
   const report = usePrintDocument((now) => (ev.data ? eventReportFileName(ev.data, now) : 'informe'))
 
   const cancel = usePcMutation({
@@ -65,10 +67,13 @@ export function EventDetailPage() {
   if (ev.isError || !ev.data) return <ErrorAlert error={ev.error} />
   const e = ev.data
 
+  const trainingRatings = e.type === 'training' && !e.is_draft && Array.isArray(e.player_ratings)
   const tabs: { key: Tab; label: string }[] = [
     { key: 'convocatoria', label: 'Convocatoria' },
     { key: 'asistencia', label: 'Asistencia' },
     ...(e.type === 'match' ? [{ key: 'ficha' as Tab, label: 'Ficha del partido' }] : []),
+    // Entreno: evaluación del coach (sin marcador), cuando la API ya manda `player_ratings` en entrenos.
+    ...(trainingRatings ? [{ key: 'evaluacion' as Tab, label: 'Evaluación' }] : []),
   ]
   const isPast = !!e.starts_at && new Date(e.starts_at) < new Date()
   // Publicar un borrador: fecha, rival (partido) y al menos un convocado. Se completa con "Editar".
@@ -88,7 +93,7 @@ export function EventDetailPage() {
   const canForfeit = e.type === 'match' && !e.is_draft && e.status === 'scheduled' && !e.result_published_at
   // Pasos: 1 Convocatoria → 2 Asistencia → 3 Ficha. Se puede ver un paso, pero no editarlo sin el anterior.
   const lockOf = (t: Tab) => missingStep(e, t)
-  const wanted: Tab = e.type === 'match' && isPast ? 'ficha' : isPast ? 'asistencia' : 'convocatoria'
+  const wanted: Tab = e.type === 'match' && isPast ? 'ficha' : trainingRatings && isPast && stepDone(e, 'asistencia') ? 'evaluacion' : isPast ? 'asistencia' : 'convocatoria'
   const defaultTab: Tab = lockOf(wanted) ?? wanted
   const requested = params.get('tab') as Tab | null
   const tab: Tab = requested && tabs.some((t) => t.key === requested) ? requested : defaultTab
@@ -134,6 +139,7 @@ export function EventDetailPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={`chip ${EVENT_TYPE_COLOR[e.type]}`}>{e.type === 'training' ? 'Entreno' : EVENT_TYPE[e.type]}</span>
           {e.team_name && <Link to={`/${slug}/equipos/${e.team_id}`} className="chip bg-org-soft text-org-accent hover:brightness-95">{e.team_name}</Link>}
+          {!e.team_name && audienceLabel(e) && <span className="chip bg-org-soft text-org-accent">{audienceLabel(e)}</span>}
           {e.is_draft ? <span className={`chip ${CHIP.draft}`}>No publicado</span>
             : e.status === 'cancelled' ? <span className={`chip ${CHIP.cancelled}`}>Cancelado</span>
             : isPendingSheet(e) ? <span className={`chip ${CHIP.pendingSheet}`}>Ficha pendiente</span>
@@ -249,6 +255,7 @@ export function EventDetailPage() {
                 {tab === 'ficha' && (e.is_draft
                   ? <Alert tone="info">Publique el partido para poder llenar la ficha.</Alert>
                   : <MatchSheetTab event={e} />)}
+                {tab === 'evaluacion' && <TrainingRatingsTab event={e} />}
               </div>
               {locked && <button type="button" className="absolute inset-0 z-10 cursor-not-allowed" aria-label={`Paso bloqueado: primero llene ${STEP_LABEL[locked]}`} onClick={() => setLockPopup(tab)} />}
             </div>

@@ -1,4 +1,4 @@
-import { seriesDates, trainingNoticeText, untilDate, weekdaysText, MAX_SERIES } from './recurrence'
+import { seriesDates, trainingNoticeText, monthsLater, weekdaysText, MAX_SERIES } from './recurrence'
 
 describe('entrenos recurrentes', () => {
   it('todos los miércoles de un mes', () => {
@@ -9,15 +9,11 @@ describe('entrenos recurrentes', () => {
     expect(seriesDates('2026-12-01', '2026-12-09', [1, 3])).toEqual(['2026-12-02', '2026-12-07', '2026-12-09'])
   })
   it('6 meses de lunes y miércoles ≈ 52 entrenos', () => {
-    const fin = untilDate('2026-12-02', '6m')!
+    const fin = monthsLater('2026-12-02', 6)
     expect(fin).toBe('2027-06-02')
     const n = seriesDates('2026-12-02', fin, [1, 3]).length
     expect(n).toBeGreaterThanOrEqual(51)
     expect(n).toBeLessThanOrEqual(53)
-  })
-  it('otra fecha usa la fecha elegida', () => {
-    expect(untilDate('2026-12-02', 'custom', '2027-03-15')).toBe('2027-03-15')
-    expect(untilDate('2026-12-02', 'custom', '')).toBeNull()
   })
   it('sin días, sin fin o fin antes del inicio: nada', () => {
     expect(seriesDates('2026-12-02', '2026-12-31', [])).toEqual([])

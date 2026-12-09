@@ -44,7 +44,7 @@ class EventTile extends StatelessWidget {
     final where = [
       e.organization?.name,
       e.sport?.name,
-      e.team?.name ?? e.teamName,
+      e.groupName,
     ].whereType<String>().join(' · ');
 
     return Card(

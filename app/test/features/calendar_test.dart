@@ -299,4 +299,55 @@ void main() {
     );
     expect(find.text(limitText), findsOneWidget);
   });
+
+  testWidgets('entreno sin equipo: «Todos los jugadores» y abre el detalle', (
+    tester,
+  ) async {
+    // API v1.41: sin team_id, team ni sport.
+    final noTeam = {
+      'id': 103,
+      'team_id': null,
+      'team_name': null,
+      'audience': 'all',
+      'audience_name': 'Todos los jugadores',
+      'type': 'training',
+      'starts_at': todayAt(19),
+      'status': 'scheduled',
+      'team': null,
+      'sport': null,
+      'organization': {'id': 1, 'name': 'Colegio A'},
+      'children': [called(15, 'Ana')],
+    };
+    final api = calendarApi();
+    final base = api.handler;
+    api.handler = (r) => switch (r.path) {
+      'app/events' => FakeResponse(200, {
+        'data': [...apiEvents, noTeam],
+        'meta': {'history_limited': false},
+      }),
+      'app/children/15/events/103' => FakeResponse(200, {
+        'data': {
+          ...noTeam,
+          'callup': {'status': 'called', 'response': null},
+        },
+      }),
+      _ => base(r),
+    };
+    await pumpCalendar(tester, api);
+    final title = find.text('Todos los jugadores · Entreno');
+    await tester.scrollUntilVisible(
+      title,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(title, findsOneWidget);
+    expect(
+      find.textContaining('Colegio A · Todos los jugadores'),
+      findsOneWidget,
+    );
+    await tap(tester, title);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Todos los jugadores · Entreno'), findsWidgets);
+    expect(find.text('Convocado · Sin respuesta'), findsOneWidget);
+  });
 }

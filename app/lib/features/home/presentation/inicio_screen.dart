@@ -141,7 +141,8 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = event;
-    final code = e.sport?.code ?? 'soccer';
+    // Sin deporte (entreno sin equipo): ícono genérico.
+    final code = e.sport?.code ?? '';
     final start = e.start;
     final today = GuatemalaTime.today();
     final isToday =
@@ -230,10 +231,7 @@ class _Hero extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     PillTag(
-                      [
-                        e.sport?.name ?? e.typeLabel,
-                        ?(e.team?.name ?? e.teamName),
-                      ].join(' · '),
+                      [e.sport?.name ?? e.typeLabel, ?e.groupName].join(' · '),
                       background: Colors.white,
                       foreground: PpdColors.greenText,
                       icon: Icon(
@@ -273,7 +271,7 @@ class _Scoreboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final us = event.team?.name ?? event.teamName ?? '';
+    final us = event.groupName ?? '';
     final them = event.opponentName ?? 'Rival';
     final vs = Text(
       'VS',

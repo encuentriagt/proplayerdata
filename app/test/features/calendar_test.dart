@@ -329,6 +329,14 @@ void main() {
         'data': {
           ...noTeam,
           'callup': {'status': 'called', 'response': null},
+          // API v1.42: evaluación también en entrenos.
+          'rating': {
+            'technique': 7,
+            'tactics': 8,
+            'physical': null,
+            'psychological': 9,
+            'socio_affective': 6,
+          },
         },
       }),
       _ => base(r),
@@ -352,5 +360,18 @@ void main() {
     expect(find.text('Convocatoria'), findsNothing);
     expect(find.text('¿Ana asiste al entreno?'), findsNothing);
     expect(find.text('Asiste'), findsNothing);
+    // Evaluación del entreno, con un criterio vacío sin romper la gráfica.
+    await tester.scrollUntilVisible(
+      find.text('EVALUACIÓN DEL ENTRENO'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('EVALUACIÓN DEL ENTRENO'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+        RegExp('Técnico 7, Táctico 8, Físico sin valor, Psicológico 9'),
+      ),
+      findsOneWidget,
+    );
   });
 }

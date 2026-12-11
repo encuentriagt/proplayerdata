@@ -171,6 +171,8 @@ export interface PcEvent {
   team_id: number | null
   team_name: string | null
   audience?: Audience
+  /** Entrenos creados juntos con events/series; null si es suelto. */
+  series_id?: number | null
   /** «Todos los jugadores» / «Sin equipo» (v1.41); null en eventos de un equipo. */
   audience_name?: string | null
   type: EventType

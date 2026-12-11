@@ -44,6 +44,15 @@ export function EventDetailPage() {
     method: 'PATCH', path: `events/${eventId}`, body: () => ({ status: 'cancelled' }),
     invalidate: [['events'], ['event', eventId]], onSuccess: () => setConfirm(null),
   })
+  // Entreno de una serie (v1.43): cancelar solo este, de aquí en adelante o todos los futuros. Un solo aviso a los padres.
+  const [cancelScope, setCancelScope] = useState<'one' | 'from' | 'all'>('one')
+  const [seriesCancelled, setSeriesCancelled] = useState<number | null>(null)
+  const cancelSeries = usePcMutation<'from' | 'all', { count: number }>({
+    method: 'POST', path: () => `events/series/${ev.data?.series_id}/cancel`, idempotent: true,
+    body: (scope) => (scope === 'from' ? { from_event_id: eventId } : {}),
+    invalidate: [['events'], ['event', eventId]],
+    onSuccess: (r) => { setConfirm(null); setSeriesCancelled(r.count) },
+  })
   const publish = usePcMutation({
     method: 'POST', path: `events/${eventId}/publish`, idempotent: true, body: () => ({}),
     invalidate: [['events'], ['event', eventId]], onSuccess: () => setConfirmPublish(false),
@@ -69,6 +78,7 @@ export function EventDetailPage() {
   // Entreno (pedido del dueño): sin asistencia; 1 Convocatoria → 2 Ficha del entreno (solo la evaluación del coach).
   // Partido: 1 Convocatoria → 2 Asistencia → 3 Ficha del partido. Otras actividades: Convocatoria y Asistencia.
   const isTraining = e.type === 'training'
+  const inSeries = isTraining && !!e.series_id && !e.is_draft
   const tabs: { key: Tab; label: string }[] = isTraining
     ? [{ key: 'convocatoria', label: 'Convocatoria' }, { key: 'evaluacion', label: STEP_LABEL.evaluacion }]
     : [
@@ -122,6 +132,9 @@ export function EventDetailPage() {
           )}
         </div>
       )}
+      {seriesCancelled !== null && (
+        <div className="mb-4"><Alert tone="success">{seriesCancelled === 1 ? 'Se canceló 1 entreno' : `Se cancelaron ${seriesCancelled} entrenos`} de la serie. Los padres recibieron un solo aviso.</Alert></div>
+      )}
       {e.is_draft && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-stone-200 p-3">
           <span className="chip bg-stone-600 text-white">No publicado</span>
@@ -152,7 +165,7 @@ export function EventDetailPage() {
             {(close) => (
               <>
                 <Link role="menuitem" to={`/${slug}/eventos/${e.id}/editar`} className={MENU_ITEM}><Pencil className="size-4" aria-hidden /> Editar</Link>
-                <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); setConfirm('cancel') }}><CalendarX className="size-4" aria-hidden /> {e.type === 'training' ? 'Cancelar entreno' : e.type === 'match' ? 'Cancelar partido' : 'Cancelar actividad'}</button>
+                <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); cancel.reset(); cancelSeries.reset(); setCancelScope('one'); setConfirm('cancel') }}><CalendarX className="size-4" aria-hidden /> {e.type === 'training' ? 'Cancelar entreno' : e.type === 'match' ? 'Cancelar partido' : 'Cancelar actividad'}</button>
                 {canForfeit && (
                   <>
                     <div className="my-1 border-t border-line" role="separator" />
@@ -281,9 +294,20 @@ export function EventDetailPage() {
       <ForfeitDialog kind={forfeit} opponent={e.opponent_name} busy={forfeitSave.isPending} error={forfeitSave.error}
         onConfirm={() => forfeit && forfeitSave.mutate(forfeit)} onCancel={() => setForfeit(null)} />
       <ConfirmDialog open={confirm === 'cancel'} title={e.type === 'training' ? '¿Cancelar este entreno?' : e.type === 'match' ? '¿Cancelar este partido?' : '¿Cancelar esta actividad?'} confirmLabel="Sí, cancelar" danger
-        busy={cancel.isPending} onConfirm={() => cancel.mutate()} onCancel={() => setConfirm(null)}>
-        {e.is_draft ? 'Es un borrador: no se avisará a nadie.' : 'Se avisará a los padres de los jugadores convocados.'}
-        <ErrorAlert error={cancel.error} />
+        busy={cancel.isPending || cancelSeries.isPending} onConfirm={() => (inSeries && cancelScope !== 'one' ? cancelSeries.mutate(cancelScope) : cancel.mutate())} onCancel={() => setConfirm(null)}>
+        {inSeries && (
+          <fieldset className="mb-3 space-y-1.5">
+            <legend className="sr-only">Qué entrenos cancelar</legend>
+            {([['one', 'Solo este entreno'], ['from', 'Este y los siguientes de la serie'], ['all', 'Toda la serie (los que faltan)']] as const).map(([k, label]) => (
+              <label key={k} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3 ring-1 ${cancelScope === k ? 'bg-org-soft ring-org' : 'ring-black/15'}`}>
+                <input type="radio" name="cancel-scope" className="size-4 accent-[var(--org-accent)]" checked={cancelScope === k} onChange={() => setCancelScope(k)} />
+                <span className="font-semibold text-ink">{label}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {e.is_draft ? 'Es un borrador: no se avisará a nadie.' : inSeries && cancelScope !== 'one' ? 'Los padres de los convocados recibirán un solo aviso por todos los entrenos cancelados.' : 'Se avisará a los padres de los jugadores convocados.'}
+        <ErrorAlert error={cancel.error ?? cancelSeries.error} />
       </ConfirmDialog>
       <ConfirmDialog open={confirm === 'delete'} title="¿Borrar esta actividad?" confirmLabel="Borrar" danger
         busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirm(null)}>

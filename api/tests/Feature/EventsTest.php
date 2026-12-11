@@ -128,6 +128,35 @@ class EventsTest extends TestCase
         $this->assertSame(2, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
     }
 
+    public function test_cancelar_serie_de_entrenos(): void
+    {
+        ['org' => $org, 'team' => $team, 'coach' => $coach, 'ana' => $ana, 'papa' => $papa] = $this->setupTeam();
+        $sid = (string) \Illuminate\Support\Str::uuid();
+        $mk = fn ($when) => tap(\App\Models\Event::forceCreate(['organization_id' => $org->id, 'team_id' => $team->id, 'type' => 'training',
+            'series_id' => $sid, 'starts_at' => $when, 'status' => 'scheduled', 'published_at' => now()]), function ($e) use ($ana) {
+                \App\Models\EventCallup::create(['event_id' => $e->id, 'player_id' => $ana->id, 'status' => 'called']);
+            })->id;
+        $e1 = $mk(now()->addDays(2));
+        $e2 = $mk(now()->addDays(4));
+        $e3 = $mk(now()->addDays(6));
+        $e4 = $mk(now()->addDays(8));
+
+        // Desde e2: cancela e2, e3, e4; e1 sigue programado. Un solo aviso.
+        $this->as($coach)->postJson($this->base."/events/series/{$sid}/cancel", ['from_event_id' => $e2])
+            ->assertOk()->assertJsonPath('data.count', 3);
+        $this->assertSame('scheduled', \App\Models\Event::find($e1)->status);
+        $this->assertSame(['cancelled', 'cancelled', 'cancelled'], [\App\Models\Event::find($e2)->status, \App\Models\Event::find($e3)->status, \App\Models\Event::find($e4)->status]);
+        $this->assertSame(1, UserNotification::where('user_id', $papa->id)->where('kind', 'event_cancelled')->count());
+
+        // Sin from: cancela los futuros restantes (e1).
+        $this->as($coach)->postJson($this->base."/events/series/{$sid}/cancel", [])->assertOk()->assertJsonPath('data.count', 1);
+        $this->assertSame('cancelled', \App\Models\Event::find($e1)->status);
+        // Ya no quedan futuros por cancelar.
+        $this->as($coach)->postJson($this->base."/events/series/{$sid}/cancel", [])->assertStatus(422)->assertJsonPath('error.code', 'series_empty');
+        // Serie inexistente → 404.
+        $this->as($coach)->postJson($this->base.'/events/series/no-existe/cancel', [])->assertStatus(404);
+    }
+
     public function test_reporte_de_asistencia_por_coach(): void
     {
         ['org' => $org, 'team' => $team, 'otro' => $otro, 'coach' => $coach, 'ana' => $ana, 'beto' => $beto] = $this->setupTeam();

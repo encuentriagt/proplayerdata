@@ -104,6 +104,43 @@ final class EventNotifier
         );
     }
 
+    /**
+     * Cancelación de una serie de entrenos: UN aviso por padre de los convocados.
+     * «Se cancelaron N entrenos de Sub-12: lunes y miércoles, del 2 de diciembre al 23 de diciembre.»
+     */
+    public function seriesCancelled(\Illuminate\Support\Collection $events, array $playerIds, string $seriesId): int
+    {
+        if ($events->isEmpty() || $this->seasonClosed($events->first())) {
+            return 0;
+        }
+        $events = $events->sortBy('starts_at')->values();
+        $first = $events->first();
+        if (! $playerIds) {
+            return 0;
+        }
+        $first->loadMissing('team');
+        $group = $first->isOpen() ? '('.$first->groupName().')' : 'de '.$first->groupName();
+        $d = fn ($e) => $e->starts_at->locale('es')->translatedFormat('j \d\e F');
+        if ($events->count() === 1) {
+            $body = "Se canceló un entreno {$group}: {$d($first)}.";
+        } else {
+            $names = [1 => 'lunes', 2 => 'martes', 3 => 'miércoles', 4 => 'jueves', 5 => 'viernes', 6 => 'sábado', 7 => 'domingo'];
+            $days = $events->map(fn ($e) => $e->starts_at->isoWeekday())->unique()->sort()->map(fn ($d) => $names[$d])->values()->all();
+            $dias = count($days) < 2 ? implode('', $days) : implode(', ', array_slice($days, 0, -1)).' y '.end($days);
+            $body = "Se cancelaron {$events->count()} entrenos {$group}: {$dias}, del {$d($first)} al {$d($events->last())}.";
+        }
+
+        return $this->notifications->notify(
+            $this->guardiansOf($playerIds),
+            'event_cancelled',
+            "series:{$seriesId}:cancelled:".now()->format('YmdHisu'),
+            $first->groupName(),
+            $body,
+            ['team_id' => $first->team_id, 'event_id' => $first->id, 'series_id' => $seriesId, 'count' => $events->count()],
+            $first->organization_id,
+        );
+    }
+
     private function clock(\DateTimeInterface $t): string
     {
         $c = \Illuminate\Support\Carbon::instance($t);

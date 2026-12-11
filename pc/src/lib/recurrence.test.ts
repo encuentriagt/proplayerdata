@@ -34,10 +34,10 @@ describe('aviso de entrenos programados', () => {
   it('serie: sin nombres de jugadores', () => {
     const dates = seriesDates('2026-12-02', '2026-12-30', [1, 3])
     expect(trainingNoticeText({ team: 'Sub-15 Masculino', dates, weekdays: [1, 3], time: '15:30' }))
-      .toBe('Se programaron 9 entrenos de Sub-15 Masculino: lunes y miércoles, 3:30 p. m., del 2 de diciembre al 30 de diciembre.')
+      .toBe('Se programaron 9 entrenos de Sub-15 Masculino: lunes y miércoles, 3:30 p. m., del 2 de diciembre al 30 de diciembre. Revise el calendario.')
   })
   it('un solo entreno', () => {
     expect(trainingNoticeText({ team: 'Sub-15 Masculino', dates: ['2026-12-02'], time: '07:00' }))
-      .toBe('Se programó un entreno de Sub-15 Masculino: miércoles 2 de diciembre, 7:00 a. m.')
+      .toBe('Se programó un entreno de Sub-15 Masculino: miércoles 2 de diciembre, 7:00 a. m. Revise el calendario.')
   })
 })

@@ -91,3 +91,17 @@ test('Entreno: solo Convocatoria y «Ficha del entreno» (evaluación de los con
   await page.getByLabel('Físico de Ana López').selectOption('8')
   await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeEnabled()
 })
+
+test('Entreno solo informativo: en la convocatoria no hay respuesta de los padres ni transporte', async ({ page }) => {
+  mockApi(page, 'coach')
+  await entrar(page, 'coach@demo.gt')
+  const id = await crear(page, 'training', false)
+  await page.goto(`/colegio-demo/eventos/${id}?tab=convocatoria`)
+  await expect(page.getByRole('group', { name: 'Convocatoria de Ana López' })).toBeVisible()
+  await expect(page.getByText(/^(Pendiente|Confirmado|No asistirá)$/)).toHaveCount(0)
+  await expect(page.getByText('Los entrenos son solo informativos: convocar no envía avisos ni pide respuesta a los padres.')).toBeVisible()
+  // En partidos sí se ve la respuesta del padre
+  const match = await crear(page, 'match', false)
+  await page.goto(`/colegio-demo/eventos/${match}?tab=convocatoria`)
+  await expect(page.getByText('Pendiente').first()).toBeVisible()
+})

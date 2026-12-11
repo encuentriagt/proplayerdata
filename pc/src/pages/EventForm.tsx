@@ -323,7 +323,7 @@ export function EventFormPage() {
             )}
             <p className="mt-2 text-xs text-black/60">
               {isTraining
-                ? `Se avisa en la App a los padres de los convocados.${isSeries ? ' Los convocados aplican a todos los entrenos de la serie.' : ''}`
+                ? `Los padres de los convocados reciben un solo aviso${isSeries ? ' por toda la serie' : ''}; no tienen que confirmar asistencia.${isSeries ? ' Los convocados aplican a todos los entrenos de la serie.' : ''}`
                 : 'Sin marcar = No convocado. Al publicar se avisa en la App a los padres de los convocados y también a los de los no convocados. En borrador no se avisa a nadie.'}
             </p>
           </section>
@@ -376,7 +376,7 @@ export function EventFormPage() {
       <ConfirmDialog open={confirmTraining} title={isSeries ? `¿Crear ${seriesCount} entrenos y avisar?` : '¿Crear el entreno y avisar?'}
         confirmLabel={isSeries ? `Crear ${seriesCount} y avisar` : 'Crear y avisar'} busy={createSeries.isPending || create.isPending}
         onConfirm={() => { if (isSeries) createSeries.mutate(); else create.mutate() }} onCancel={() => setConfirmTraining(false)}>
-        Se enviará este aviso a la App de los padres o encargados de los {called.length} convocado{called.length === 1 ? '' : 's'}:
+        Se enviará un solo aviso{isSeries ? ' por toda la serie' : ''} a la App de los padres o encargados de los {called.length} convocado{called.length === 1 ? '' : 's'} (es solo informativo: no piden respuesta):
         <blockquote className="mt-2 rounded-xl bg-black/5 p-3 text-ink">«{notice}»</blockquote>
         <ErrorAlert error={createSeries.error ?? create.error} />
       </ConfirmDialog>

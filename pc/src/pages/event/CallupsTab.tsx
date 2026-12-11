@@ -69,7 +69,7 @@ export function CallupsTab({ event }: { event: EventDetail }) {
   return (
     <div className="space-y-3">
       {closed && <Alert tone="info">Solo se puede convocar a actividades programadas.</Alert>}
-      {result && <Alert tone="success">{savedMessage(result, published)}</Alert>}
+      {result && <Alert tone="success">{isMatch ? savedMessage(result, published) : 'Convocatoria guardada.'}</Alert>}
       <ErrorAlert error={save.error} />
 
       {/* Sin «Convocar a todos» ni «Ninguno convocado» (pedido del dueño): se convoca jugador por jugador. */}
@@ -86,9 +86,10 @@ export function CallupsTab({ event }: { event: EventDetail }) {
                 <p className="truncate font-semibold">{p.jersey_number !== null && <span className="text-black/50">#{p.jersey_number} </span>}{p.full_name}</p>
                 <p className="text-xs text-black/60">
                   {p.position?.name ?? 'Sin posición'}
-                  {resp && initial[p.id] === 'called' && c === 'called' && <span className={`chip ml-2 ${GUARDIAN_RESPONSE[resp].cls}`}>{GUARDIAN_RESPONSE[resp].label}</span>}
+                  {/* Entrenos: solo informativos, sin respuesta de los padres ni transporte */}
+                  {isMatch && resp && initial[p.id] === 'called' && c === 'called' && <span className={`chip ml-2 ${GUARDIAN_RESPONSE[resp].cls}`}>{GUARDIAN_RESPONSE[resp].label}</span>}
                   {/* Cómo va y cómo regresa (lo que eligió el padre al confirmar): mismos íconos que en Asistencia */}
-                  {initial[p.id] === 'called' && c === 'called' && (() => {
+                  {isMatch && initial[p.id] === 'called' && c === 'called' && (() => {
                     const cu = callupOf.get(p.id)
                     return cu && <span className="ml-1 align-middle"><PlayerArrival name={p.full_name}
                       to={{ mode: cu.transport_to, other: cu.transport_to_other }} from={{ mode: cu.transport_from, other: cu.transport_from_other }} /></span>
@@ -117,7 +118,8 @@ export function CallupsTab({ event }: { event: EventDetail }) {
           <p className="mt-1 text-xs text-black/60">
             {!published ? (isMatch ? 'En borrador no se avisa a nadie: al publicar se avisa a convocados y no convocados.' : 'En borrador no se avisa a nadie.')
               : rectifies ? 'Si cambia a alguien de convocado a no convocado (o al revés), sus padres reciben una rectificación.'
-              : 'Al guardar se avisa a los padres de los nuevos convocados.'}
+              : isMatch ? 'Al guardar se avisa a los padres de los nuevos convocados.'
+              : 'Los entrenos son solo informativos: convocar no envía avisos ni pide respuesta a los padres.'}
           </p>
         </div>
       )}

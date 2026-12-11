@@ -39,6 +39,7 @@ export function weekdaysText(weekdays: number[]): string {
 
 /**
  * Texto del aviso que recibirán los padres al programar entrenos (sin nombres de jugadores).
+ * Un solo aviso por creación (uno o toda la serie), kind `trainings`; los entrenos son solo informativos.
  * La API arma el push real; la PC lo muestra en la confirmación para que el coach sepa qué se enviará.
  */
 export function trainingNoticeText(opts: { team: string; dates: string[]; weekdays?: number[]; time: string; open?: boolean }): string {
@@ -48,6 +49,6 @@ export function trainingNoticeText(opts: { team: string; dates: string[]; weekda
   const [h, m] = time.split(':').map(Number)
   const hora = `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'a. m.' : 'p. m.'}`
   const d = (iso: string) => format(parseISO(iso), "d 'de' MMMM", { locale: es })
-  if (dates.length <= 1) return `Se programó un entreno${of}: ${format(parseISO(dates[0]), "EEEE d 'de' MMMM", { locale: es })}, ${hora}`
-  return `Se programaron ${dates.length} entrenos${of}: ${weekdaysText(weekdays ?? [])}, ${hora}, del ${d(dates[0])} al ${d(dates[dates.length - 1])}.`
+  if (dates.length <= 1) return `Se programó un entreno${of}: ${format(parseISO(dates[0]), "EEEE d 'de' MMMM", { locale: es })}, ${hora} Revise el calendario.`
+  return `Se programaron ${dates.length} entrenos${of}: ${weekdaysText(weekdays ?? [])}, ${hora}, del ${d(dates[0])} al ${d(dates[dates.length - 1])}. Revise el calendario.`
 }

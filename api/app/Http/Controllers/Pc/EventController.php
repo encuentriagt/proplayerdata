@@ -803,9 +803,9 @@ class EventController extends Controller
             return ApiError::response('forfeit_match', 'Un partido por default no lleva evaluación de jugadores.', 422);
         }
         if ($training) {
-            // Entreno: se evalúa a los convocados, desde que empezó. Sin asistencia.
-            if ($event->status === 'cancelled' || $event->isDraft() || $event->starts_at === null || $event->starts_at->isFuture()) {
-                return ApiError::response('not_started', 'Se evalúa cuando el entreno ya empezó.', 422);
+            // Entreno (v1.44): se evalúa a los convocados en cualquier momento; solo no si está cancelado. Sin asistencia.
+            if ($event->status === 'cancelled') {
+                return ApiError::response('event_closed', 'El entreno está cancelado.', 422);
             }
             $evaluable = EventCallup::where('event_id', $event->id)->called()->pluck('player_id')->map(fn ($i) => (int) $i)->all();
         } else {
@@ -843,8 +843,8 @@ class EventController extends Controller
             return [$new, $upd];
         });
 
-        // Aviso (una vez por niño): en partidos, solo con el resultado publicado; en entrenos, en cuanto se evalúa.
-        $canNotify = $training || $event->result_published_at !== null;
+        // Aviso (una vez por niño): solo en partidos con el resultado publicado. Entrenos (v1.44): nunca avisan.
+        $canNotify = ! $training && $event->result_published_at !== null;
         if ($canNotify && $newlyRated) {
             $this->notifier->ratingAvailable($event, $newlyRated);
             DB::table('match_player_ratings')->where('event_id', $event->id)->whereIn('player_id', $newlyRated)->update(['notified_at' => now()]);

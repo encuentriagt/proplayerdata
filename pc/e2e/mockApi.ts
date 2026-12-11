@@ -357,9 +357,8 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       if (m[2] === 'player-ratings' && method === 'PUT') {
         const bad = (body.ratings ?? []).some((r: any) => ['technique', 'tactics', 'physical', 'psychological', 'socio_affective'].some((k) => r[k] != null && (!Number.isInteger(r[k]) || r[k] < 1 || r[k] > 10)))
         if (bad) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'validation_failed', message: 'Cada valor va de 1 a 10.' } }) })
-        // v1.42: en entrenos se evalúa a los convocados, ya iniciado
+        // v1.42: en entrenos se evalúa a los convocados (pedido: en cualquier momento, sin not_started)
         if (e.type === 'training') {
-          if (new Date(e.starts_at) > new Date()) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_started', message: 'El entreno aún no empieza.' } }) })
           const called = new Set(e.callups.filter((c: any) => c.status === 'called').map((c: any) => c.player_id))
           const out = (body.ratings ?? []).map((r: any) => r.player_id).filter((id: number) => !called.has(id))
           if (out.length) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'player_not_called', message: 'Solo se evalúa a jugadores convocados.', player_ids: out } }) })

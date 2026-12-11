@@ -348,6 +348,9 @@ void main() {
     await tap(tester, title);
     expect(tester.takeException(), isNull);
     expect(find.text('Todos los jugadores · Entreno'), findsWidgets);
-    expect(find.text('Convocado · Sin respuesta'), findsOneWidget);
+    // Entreno: solo informativo, sin convocatoria ni respuesta.
+    expect(find.text('Convocatoria'), findsNothing);
+    expect(find.text('¿Ana asiste al entreno?'), findsNothing);
+    expect(find.text('Asiste'), findsNothing);
   });
 }

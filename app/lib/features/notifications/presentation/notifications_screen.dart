@@ -106,6 +106,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       context.push('/reportes/${n.childIds.first}/${n.data['report_id']}');
     } else if (n.kind == 'link_invitation') {
       context.push('/invitaciones');
+    } else if (n.kind == 'trainings') {
+      // «Se programaron N entrenos…»: se revisan en el calendario.
+      context.go('/calendario');
     } else if (n.eventId != null) {
       // Siempre con datos frescos: puede ser una corrección del partido.
       ref.invalidate(childEventProvider);

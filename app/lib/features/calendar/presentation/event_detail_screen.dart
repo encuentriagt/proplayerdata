@@ -547,23 +547,25 @@ class _ChildData extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final d = detail;
     final rows = <Widget>[
-      _Field(
-        label: 'Convocatoria',
-        value: d.callup == null
-            ? 'No convocado'
-            : !d.callup!.isCalled
-            ? d.callup!.statusLabel
-            : [
-                d.callup!.statusLabel,
-                d.callup!.responseLabel,
-                if (d.callup!.response == 'confirmed' &&
-                    (d.callup!.transportTo != null ||
-                        d.callup!.transportFrom != null))
-                  'Va: ${transportLabel(d.callup!.transportTo, d.callup!.transportToOther)}'
-                      ' · Regresa: '
-                      '${transportLabel(d.callup!.transportFrom, d.callup!.transportFromOther)}',
-              ].join(' · '),
-      ),
+      // En entrenos (solo informativos) no se muestra la convocatoria.
+      if (!d.event.isTraining)
+        _Field(
+          label: 'Convocatoria',
+          value: d.callup == null
+              ? 'No convocado'
+              : !d.callup!.isCalled
+              ? d.callup!.statusLabel
+              : [
+                  d.callup!.statusLabel,
+                  d.callup!.responseLabel,
+                  if (d.callup!.response == 'confirmed' &&
+                      (d.callup!.transportTo != null ||
+                          d.callup!.transportFrom != null))
+                    'Va: ${transportLabel(d.callup!.transportTo, d.callup!.transportToOther)}'
+                        ' · Regresa: '
+                        '${transportLabel(d.callup!.transportFrom, d.callup!.transportFromOther)}',
+                ].join(' · '),
+        ),
       if (d.attendance != null)
         _Field(
           label: 'Asistencia',

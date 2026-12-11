@@ -644,7 +644,8 @@ class _ChildData extends StatelessWidget {
           for (final t in d.timeline)
             _TimelineRow(entry: t, sportCode: sportCode),
         ],
-        if (d.rating != null) _MatchRating(rating: d.rating!),
+        if (d.rating != null)
+          _MatchRating(rating: d.rating!, training: d.event.isTraining),
         if (d.event.isMatch && d.stats == null && !d.event.isCancelled)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -713,15 +714,18 @@ class _TimelineRow extends StatelessWidget {
 /// «Evaluación del partido»: igual que en la maqueta v3 (radar y barras),
 /// escala 1 a 10.
 class _MatchRating extends StatelessWidget {
-  const _MatchRating({required this.rating});
+  const _MatchRating({required this.rating, this.training = false});
 
   final MatchRating rating;
+
+  /// Evaluación de un entreno (API v1.42): mismo radar, otro título.
+  final bool training;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 16),
     child: EvaluationPanel(
-      title: 'Evaluación del partido',
+      title: training ? 'Evaluación del entreno' : 'Evaluación del partido',
       max: 10,
       values: rating.axes,
     ),

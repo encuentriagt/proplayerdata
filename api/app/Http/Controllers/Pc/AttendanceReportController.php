@@ -51,6 +51,8 @@ class AttendanceReportController extends Controller
 
         $called = EventCallup::whereIn('event_id', $ids)->called()->get(['event_id', 'player_id'])->groupBy('event_id');
         $marked = Attendance::whereIn('event_id', $ids)->get(['event_id', 'player_id'])->groupBy('event_id');
+        // Entrenos: ya no llevan asistencia; cuentan como hechos cuando el coach guardó la ficha (≥1 evaluación).
+        $rated = \Illuminate\Support\Facades\DB::table('match_player_ratings')->whereIn('event_id', $ids)->pluck('event_id')->countBy()->all();
 
         // Coach de cada equipo: los head_coach; si no hay, los asistentes.
         $staff = TeamStaff::whereIn('team_id', $teams->keys()->all() ?: [0])->get(['team_id', 'user_id', 'role'])->groupBy('team_id')
@@ -65,9 +67,15 @@ class AttendanceReportController extends Controller
         $totals = ['events' => 0, 'done' => 0, 'partial' => 0, 'missing' => 0];
         foreach ($events as $e) {
             $calledIds = ($called->get($e->id) ?? collect())->pluck('player_id')->map(fn ($i) => (int) $i)->all();
-            $markedIds = ($marked->get($e->id) ?? collect())->pluck('player_id')->map(fn ($i) => (int) $i)->all();
-            $m = count(array_intersect($calledIds, $markedIds));
-            $status = ! $calledIds || $m === count($calledIds) ? 'done' : ($m > 0 ? 'partial' : 'missing');
+            if ($e->type === 'training') {
+                // Hecho = ficha guardada (≥1 evaluación). Sin «parcial».
+                $m = (int) ($rated[$e->id] ?? 0);
+                $status = $m > 0 ? 'done' : 'missing';
+            } else {
+                $markedIds = ($marked->get($e->id) ?? collect())->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+                $m = count(array_intersect($calledIds, $markedIds));
+                $status = ! $calledIds || $m === count($calledIds) ? 'done' : ($m > 0 ? 'partial' : 'missing');
+            }
             $coachIds = $e->isOpen() ? array_filter([(int) $e->created_by]) : $staff->get($e->team_id, []);
             $group = $e->isOpen() ? ['id' => null, 'name' => $e->groupName()] : ['id' => $e->team_id, 'name' => $teams[$e->team_id]->name];
 

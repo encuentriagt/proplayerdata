@@ -253,6 +253,10 @@ class ChildController extends Controller
             'transport_from_other' => ['nullable', 'required_if:transport_from,other', 'string', 'max:60'],
         ]);
         $event = $this->childEvent($player, $eventId);
+        if ($event->type === 'training') {
+            // Entrenos informativos: no se confirma asistencia ni transporte.
+            return ApiError::response('no_response', 'Los entrenos no requieren confirmar asistencia.', 422);
+        }
 
         $callup = EventCallup::where('event_id', $event->id)->where('player_id', $player->id)->first();
         if (! $callup || $callup->status !== 'called') {
@@ -331,10 +335,12 @@ class ChildController extends Controller
         return [$level, $this->plans->limits($level)];
     }
 
-    /** Evaluación del partido (1–10), solo con resultado publicado y al menos un valor. */
+    /** Evaluación (1–10) con al menos un valor: en partidos con resultado publicado, en entrenos ya iniciados. */
     private function childRating(Event $event, int $playerId): ?array
     {
-        if ($event->type !== 'match' || $event->result_published_at === null) {
+        $ready = $event->type === 'match' ? $event->result_published_at !== null
+            : ($event->type === 'training' && $event->starts_at !== null && $event->starts_at->isPast());
+        if (! $ready) {
             return null;
         }
         $r = \Illuminate\Support\Facades\DB::table('match_player_ratings')->where('event_id', $event->id)->where('player_id', $playerId)

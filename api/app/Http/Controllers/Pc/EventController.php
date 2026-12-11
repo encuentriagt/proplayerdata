@@ -139,7 +139,7 @@ class EventController extends Controller
             'player_id' => $l->player_id, 'player_name' => $l->player?->fullName(), 'is_starter' => $l->is_starter,
             'sport_position_id' => $l->sport_position_id, 'position_name' => $l->position?->name, 'jersey_number' => $l->jersey_number, 'minutes_played' => $l->minutes_played,
         ])->values();
-        if ($event->type === 'match') {
+        if ($event->type === 'match' || $event->type === 'training') {
             $data['player_ratings'] = DB::table('match_player_ratings')->where('event_id', $event->id)->orderBy('player_id')
                 ->get(['player_id', ...self::RATING_KEYS])->map(fn ($r) => (array) $r)->values();
         }
@@ -175,7 +175,6 @@ class EventController extends Controller
         $data['audience'] = $audience;
         $publish = $data['publish'] ?? true;
         $callups = isset($data['callups']) ? EventCallup::normalize($data['callups']) : null;
-        $trainingNotice = ($data['notify'] ?? false) && $data['type'] === 'training';
         unset($data['publish'], $data['callups'], $data['notify']);
         if ($callups !== null && ($bad = $team ? $this->notOnRoster($team->id, $callups) : $this->notCallable($access, $audience, $callups))) {
             return $bad;
@@ -205,8 +204,10 @@ class EventController extends Controller
             if ($notIds && $event->type === 'match') {
                 $this->notifier->notCalled($event, $notIds);
             }
-            // Entreno con notify: un solo aviso por padre, sin nombres. Si no, el aviso de convocatoria de siempre.
-            $trainingNotice ? $this->notifier->trainingsScheduled(collect([$event]), $ids, "event:{$event->id}") : $this->notifier->callups($event, $ids);
+            // Entreno: siempre un solo aviso informativo por padre, sin nombres ni convocatoria. Partido: convocatoria.
+            $event->type === 'training'
+                ? $this->notifier->trainingsScheduled(collect([$event]), $ids, "event:{$event->id}")
+                : $this->notifier->callups($event, $ids);
         }
         if ($publish && $event->type === 'match') {
             $this->notifier->matchPublished($event, $access->user->id);
@@ -343,10 +344,8 @@ class EventController extends Controller
             return $created;
         });
 
-        $notified = 0;
-        if ($data['notify'] ?? false) {
-            $notified = $this->notifier->trainingsScheduled($events, array_map(fn ($p) => (int) $p['player_id'], array_filter($data['callups'], fn ($p) => ($p['status'] ?? 'called') === 'called')), "series:{$seriesId}");
-        }
+        // Entrenos informativos: siempre un solo aviso por padre para toda la serie (sin depender de notify).
+        $notified = $this->notifier->trainingsScheduled($events, array_map(fn ($p) => (int) $p['player_id'], array_filter($data['callups'], fn ($p) => ($p['status'] ?? 'called') === 'called')), "series:{$seriesId}");
         Audit::log('event.series_created', $events->first(), ['series_id' => $seriesId, 'count' => $events->count(), 'team_id' => $team?->id, 'audience' => $audience], $organization->id);
 
         return response()->json(['data' => ['series_id' => $seriesId, 'count' => $events->count(), 'notified' => $notified]], 201);
@@ -378,7 +377,10 @@ class EventController extends Controller
         if ($published) {
             $called = EventCallup::where('event_id', $event->id)->called()->pluck('player_id')->map(fn ($i) => (int) $i)->all();
             if ($called && $event->starts_at->isFuture()) {
-                $this->notifier->callups($event, $called);
+                // Entreno: aviso informativo (sin convocatoria). Partido: convocatoria.
+                $event->type === 'training'
+                    ? $this->notifier->trainingsScheduled(collect([$event]), $called, "event:{$event->id}")
+                    : $this->notifier->callups($event, $called);
             }
             $notCalled = EventCallup::where('event_id', $event->id)->where('status', 'not_called')->pluck('player_id')->map(fn ($i) => (int) $i)->all();
             if ($notCalled && $event->type === 'match' && $event->starts_at->isFuture()) {
@@ -504,16 +506,15 @@ class EventController extends Controller
         $corrected = 0;
         // En borrador se guarda sin avisar: el aviso sale al publicar.
         if (! $event->isDraft() && ($data['notify'] ?? true) && $event->starts_at->isFuture()) {
-            if ($new) {
+            if ($new && $event->type === 'match') {
                 $this->notifier->callups($event, $new);
             }
+            // Entrenos informativos: convocar/descartar en un entreno no genera avisos (el aviso único salió al crearlo).
             if ($event->type === 'match') {
                 if ($newNot) {
                     $this->notifier->notCalled($event, $newNot);
                 }
                 $corrected = $this->notifier->callupCorrection($event, $toCalled, true) + $this->notifier->callupCorrection($event, $toNotCalled, false);
-            } elseif ($toCalled) {
-                $this->notifier->callups($event, $toCalled);
             }
         }
         Audit::log('event.callups_saved', $event, ['count' => count($ids), 'corrected' => $corrected], $organization->id);
@@ -760,16 +761,25 @@ class EventController extends Controller
         $rules['ratings.*.attitude'] = ['prohibited'];
         $rules['ratings.*.speed'] = ['prohibited'];
         $data = $request->validate($rules);
-        if ($event->forfeit !== null) {
+        $training = $event->type === 'training';
+        if (! $training && $event->forfeit !== null) {
             return ApiError::response('forfeit_match', 'Un partido por default no lleva evaluación de jugadores.', 422);
         }
-        if ($event->type !== 'match' || ! $this->matchFinished($event)) {
-            return ApiError::response('not_finished', 'Se evalúa cuando el partido terminó («Fin del partido») o con el resultado publicado.', 422);
+        if ($training) {
+            // Entreno: se evalúa a los convocados, desde que empezó. Sin asistencia.
+            if ($event->status === 'cancelled' || $event->isDraft() || $event->starts_at === null || $event->starts_at->isFuture()) {
+                return ApiError::response('not_started', 'Se evalúa cuando el entreno ya empezó.', 422);
+            }
+            $evaluable = EventCallup::where('event_id', $event->id)->called()->pluck('player_id')->map(fn ($i) => (int) $i)->all();
+        } else {
+            if (! $this->matchFinished($event)) {
+                return ApiError::response('not_finished', 'Se evalúa cuando el partido terminó («Fin del partido») o con el resultado publicado.', 422);
+            }
+            $evaluable = $this->playedIds($event);
         }
-        $played = $this->playedIds($event);
-        $bad = array_values(array_diff(array_map(fn ($r) => (int) $r['player_id'], $data['ratings']), $played));
+        $bad = array_values(array_diff(array_map(fn ($r) => (int) $r['player_id'], $data['ratings']), $evaluable));
         if ($bad) {
-            return ApiError::response('player_not_played', 'Solo se evalúa a jugadores que jugaron el partido.', 422, ['player_ids' => $bad]);
+            return ApiError::response($training ? 'player_not_called' : 'player_not_played', 'Solo se evalúa a jugadores '.($training ? 'convocados al entreno.' : 'que jugaron el partido.'), 422, ['player_ids' => $bad]);
         }
 
         [$newlyRated, $updated] = DB::transaction(function () use ($event, $data, $access) {
@@ -796,12 +806,13 @@ class EventController extends Controller
             return [$new, $upd];
         });
 
-        // Aviso (una vez por niño y partido) solo si el resultado ya está publicado.
-        if ($event->result_published_at !== null && $newlyRated) {
+        // Aviso (una vez por niño): en partidos, solo con el resultado publicado; en entrenos, en cuanto se evalúa.
+        $canNotify = $training || $event->result_published_at !== null;
+        if ($canNotify && $newlyRated) {
             $this->notifier->ratingAvailable($event, $newlyRated);
             DB::table('match_player_ratings')->where('event_id', $event->id)->whereIn('player_id', $newlyRated)->update(['notified_at' => now()]);
         }
-        if ($event->result_published_at !== null && $updated) {
+        if ($canNotify && $updated) {
             $this->notifier->ratingAvailable($event, $updated, true);
         }
         Audit::log('event.player_ratings', $event, ['count' => count($data['ratings'])], $organization->id);

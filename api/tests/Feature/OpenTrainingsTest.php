@@ -100,17 +100,19 @@ class OpenTrainingsTest extends TestCase
         // El admin convoca a todos.
         $id = $this->as($e['admin'])->postJson($this->base.'/events', $body + ['callups' => [['player_id' => $e['ana']->id], ['player_id' => $e['beto']->id], ['player_id' => $e['libre']->id]]])
             ->assertCreated()->assertJsonPath('data.audience_name', 'Todos los jugadores')->json('data.id');
-        $this->assertSame('Convocatoria: Todos los jugadores', UserNotification::where('user_id', $e['papa']->id)->value('title'));
+        // Entreno informativo: un solo aviso «Entrenos», sin convocatoria.
+        $this->assertSame('Entrenos: Todos los jugadores', UserNotification::where('user_id', $e['papa']->id)->value('title'));
 
-        // Los coaches con jugadores convocados lo ven y pueden editar la convocatoria sin perder a los ajenos.
+        // Los coaches con jugadores convocados lo ven y pueden editar la convocatoria sin perder a los ajenos; sin avisos nuevos.
         $this->as($e['coach2'])->getJson($this->base."/events/{$id}")->assertOk();
         $this->as($e['coach'])->putJson($this->base."/events/{$id}/callups", ['players' => [['player_id' => $e['ana']->id], ['player_id' => $e['beto']->id]]])->assertOk();
+        $this->assertSame(1, UserNotification::where('user_id', $e['papa']->id)->count());
 
-        // Serie abierta.
+        // Serie abierta: un solo aviso por padre aunque no se mande notify.
         $this->as($e['coach'])->postJson($this->base.'/events/series', ['audience' => 'all', 'type' => 'training', 'from' => now()->addDay()->toDateString(),
-            'until' => now()->addDays(14)->toDateString(), 'weekdays' => [1, 3], 'time' => '17:00', 'callups' => [['player_id' => $e['ana']->id]], 'notify' => true])
+            'until' => now()->addDays(14)->toDateString(), 'weekdays' => [1, 3], 'time' => '17:00', 'callups' => [['player_id' => $e['ana']->id]]])
             ->assertCreated();
-        $this->assertSame(1, UserNotification::where('user_id', $e['papa']->id)->where('kind', 'trainings')->where('title', 'Entrenos: Todos los jugadores')->count());
+        $this->assertSame(2, UserNotification::where('user_id', $e['papa']->id)->where('kind', 'trainings')->where('title', 'Entrenos: Todos los jugadores')->count());
 
         // Cancelar avisa a los convocados.
         $this->as($e['admin'])->patchJson($this->base."/events/{$id}", ['status' => 'cancelled'])->assertOk();

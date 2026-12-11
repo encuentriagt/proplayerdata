@@ -81,6 +81,53 @@ class EventsTest extends TestCase
         $this->assertSame(0, UserNotification::where('user_id', $papa->id)->count());
     }
 
+    public function test_entrenos_informativos_y_evaluacion(): void
+    {
+        ['org' => $org, 'team' => $team, 'coach' => $coach, 'ana' => $ana, 'beto' => $beto, 'papa' => $papa] = $this->setupTeam();
+
+        // Crear un entreno (sin notify): UN solo aviso "trainings", nada de "callup".
+        $id = $this->as($coach)->postJson($this->base.'/events', ['team_id' => $team->id, 'type' => 'training',
+            'starts_at' => now()->addDays(2)->setTime(17, 0)->toDateTimeString(), 'callups' => [['player_id' => $ana->id], ['player_id' => $beto->id]]])
+            ->assertCreated()->json('data.id');
+        $this->assertSame(0, UserNotification::where('user_id', $papa->id)->where('kind', 'callup')->count());
+        $this->assertSame(1, UserNotification::where('user_id', $papa->id)->where('kind', 'trainings')->count());
+
+        // Reconvocar en el entreno no genera avisos nuevos.
+        $this->as($coach)->putJson($this->base."/events/{$id}/callups", ['players' => [['player_id' => $ana->id]]])->assertOk();
+        $this->assertSame(1, UserNotification::where('user_id', $papa->id)->count());
+
+        // El padre no confirma asistencia en entrenos.
+        $this->as($papa)->postJson("/api/app/children/{$ana->id}/events/{$id}/callup-response", ['response' => 'confirmed'])
+            ->assertStatus(422)->assertJsonPath('error.code', 'no_response');
+
+        // Evaluación: entreno ya iniciado, solo a convocados.
+        $pasado = \App\Models\Event::forceCreate(['organization_id' => $org->id, 'team_id' => $team->id, 'type' => 'training',
+            'starts_at' => now()->subHour(), 'status' => 'scheduled', 'published_at' => now()->subDay()])->id;
+        \App\Models\EventCallup::create(['event_id' => $pasado, 'player_id' => $ana->id, 'status' => 'called']);
+        $url = $this->base."/events/{$pasado}";
+        $r = ['technique' => 8, 'tactics' => 7, 'physical' => 6, 'psychological' => 9, 'socio_affective' => null];
+        // Antes de empezar → not_started.
+        $futuro = \App\Models\Event::forceCreate(['organization_id' => $org->id, 'team_id' => $team->id, 'type' => 'training',
+            'starts_at' => now()->addDay(), 'status' => 'scheduled', 'published_at' => now()])->id;
+        \App\Models\EventCallup::create(['event_id' => $futuro, 'player_id' => $ana->id, 'status' => 'called']);
+        $this->as($coach)->putJson($this->base."/events/{$futuro}/player-ratings", ['ratings' => [['player_id' => $ana->id] + $r]])
+            ->assertStatus(422)->assertJsonPath('error.code', 'not_started');
+        // No convocado → 422 con player_ids.
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $beto->id] + $r]])
+            ->assertStatus(422)->assertJsonPath('error.code', 'player_not_called')->assertJsonPath('error.player_ids.0', $beto->id);
+        // Válido → se guarda y avisa al padre.
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $ana->id] + $r]])->assertOk();
+        $this->as($coach)->getJson($url)->assertOk()->assertJsonPath('data.player_ratings.0.player_id', $ana->id)->assertJsonPath('data.player_ratings.0.psychological', 9);
+        $this->assertSame(1, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$pasado}")->assertOk()->assertJsonPath('data.rating.technique', 8)->assertJsonPath('data.rating.socio_affective', null);
+
+        // Guardar igual no reavisa; cambiar sí.
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $ana->id] + $r]])->assertOk();
+        $this->assertSame(1, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
+        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $ana->id] + ['technique' => 5] + $r]])->assertOk();
+        $this->assertSame(2, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
+    }
+
     public function test_reporte_de_asistencia_por_coach(): void
     {
         ['org' => $org, 'team' => $team, 'otro' => $otro, 'coach' => $coach, 'ana' => $ana, 'beto' => $beto] = $this->setupTeam();
@@ -90,13 +137,18 @@ class EventsTest extends TestCase
         $call = fn ($e, $pids) => collect($pids)->each(fn ($p) => \App\Models\EventCallup::create(['event_id' => $e, 'player_id' => $p, 'status' => 'called']));
         $mark = fn ($e, $p) => \App\Models\Attendance::create(['event_id' => $e, 'player_id' => $p, 'status' => 'present']);
 
+        // Entrenos: cuentan como hechos cuando el coach guardó la ficha (≥1 evaluación), no por asistencia.
+        $rate = fn ($e, $p) => \Illuminate\Support\Facades\DB::table('match_player_ratings')->insert(['event_id' => $e, 'player_id' => $p, 'technique' => 7, 'created_at' => now(), 'updated_at' => now()]);
+
         $done = $mk($team, now()->subDays(5));
         $call($done, [$ana->id, $beto->id]);
         $mark($done, $ana->id);
         $mark($done, $beto->id);
-        $partial = $mk($team, now()->subDays(4), ['type' => 'training']);
-        $call($partial, [$ana->id, $beto->id]);
-        $mark($partial, $ana->id);
+        $trainDone = $mk($team, now()->subDays(4), ['type' => 'training']);   // ficha guardada → done
+        $call($trainDone, [$ana->id, $beto->id]);
+        $rate($trainDone, $ana->id);
+        $trainMissing = $mk($team, now()->subDays(4)->subHour(), ['type' => 'training']); // sin ficha → missing
+        $call($trainMissing, [$ana->id, $beto->id]);
         $missing = $mk($team, now()->subDays(3));
         $call($missing, [$ana->id]);
         $sinConv = $mk($team, now()->subDays(2));
@@ -108,15 +160,16 @@ class EventsTest extends TestCase
         $q = $this->base.'/reports/attendance?from='.now()->subDays(30)->toDateString().'&to='.now()->toDateString();
         $this->as($coach)->getJson($q)->assertForbidden();
         $r = $this->as($admin)->getJson($q)->assertOk();
-        $r->assertJsonPath('data.totals', ['events' => 5, 'done' => 3, 'partial' => 1, 'missing' => 1, 'percent' => 60]);
-        $r->assertJsonPath('data.coaches.0.user_id', $coach->id)->assertJsonPath('data.coaches.0.events', 4)
-            ->assertJsonPath('data.coaches.0.done', 2)->assertJsonPath('data.coaches.0.percent', 50)->assertJsonPath('data.coaches.0.teams.0.name', 'Sub-12');
+        $r->assertJsonPath('data.totals', ['events' => 6, 'done' => 4, 'partial' => 0, 'missing' => 2, 'percent' => 67]);
+        $r->assertJsonPath('data.coaches.0.user_id', $coach->id)->assertJsonPath('data.coaches.0.events', 5)
+            ->assertJsonPath('data.coaches.0.done', 3)->assertJsonPath('data.coaches.0.percent', 60)->assertJsonPath('data.coaches.0.teams.0.name', 'Sub-12');
         $ev = collect($r->json('data.events'))->keyBy('id');
-        $this->assertSame(['partial', 1, 2], [$ev[$partial]['status'], $ev[$partial]['marked'], $ev[$partial]['called']]);
+        $this->assertSame(['done', 1], [$ev[$trainDone]['status'], $ev[$trainDone]['marked']]);
+        $this->assertSame('missing', $ev[$trainMissing]['status']);
         $this->assertSame('missing', $ev[$missing]['status']);
         $this->assertSame('done', $ev[$sinConv]['status']);
         $this->assertSame([$coach->id], $ev[$done]['coach_ids']);
-        $this->as($admin)->getJson($q.'&type=training')->assertJsonPath('data.totals.events', 1);
+        $this->as($admin)->getJson($q.'&type=training')->assertJsonPath('data.totals.events', 2);
         $this->as($admin)->getJson($this->base.'/access')->assertJsonPath('data.permissions.view_reports', true);
     }
 

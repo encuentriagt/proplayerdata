@@ -466,3 +466,46 @@ test('El coach cancela un entreno desde «Opciones del entreno»', async ({ page
   await expect(page.getByText('Cancelado').first()).toBeVisible()
   expect(api.calls.find((c) => c.method === 'PATCH' && c.path.endsWith(`/events/${id}`))?.body).toEqual({ status: 'cancelled' })
 })
+
+test('Serie de entrenos: cancelar solo uno, de aquí en adelante o toda la serie (un solo aviso)', async ({ page }) => {
+  const api = mockApi(page)
+  await entrar(page)
+  // Serie: 4 miércoles desde el 1 de diciembre de 2027
+  const ids: number[] = await page.evaluate(async () => {
+    const base = '/api/pc/orgs/colegio-demo/events'
+    await fetch(`${base}/series`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ team_id: 1, type: 'training', from: '2027-12-01', until: '2027-12-22', weekdays: [3], time: '16:00', callups: [{ player_id: 15, status: 'called' }] }) })
+    const list = await (await fetch(`${base}?from=2027-12-01&to=2027-12-31&type=training`)).json()
+    return list.data.map((e: { id: number }) => e.id).sort((a: number, b: number) => a - b)
+  })
+  expect(ids).toHaveLength(4)
+  const abrirCancelar = async (id: number) => {
+    await page.goto(`/colegio-demo/eventos/${id}`)
+    await page.getByRole('button', { name: 'Opciones del entreno' }).click()
+    await page.getByRole('menuitem', { name: 'Cancelar entreno' }).click()
+    return page.getByRole('dialog', { name: '¿Cancelar este entreno?' })
+  }
+
+  // Solo este: PATCH como siempre
+  let dlg = await abrirCancelar(ids[0])
+  await expect(dlg.getByRole('radio', { name: 'Solo este entreno' })).toBeChecked()
+  await dlg.getByRole('button', { name: 'Sí, cancelar' }).click()
+  await expect(page.getByText('Cancelado').first()).toBeVisible()
+  expect(api.calls.filter((c) => c.method === 'PATCH').at(-1)?.body).toEqual({ status: 'cancelled' })
+
+  // De aquí en adelante (desde el 3.º): cancela el 3.º y el 4.º
+  dlg = await abrirCancelar(ids[2])
+  await dlg.getByRole('radio', { name: 'Este y los siguientes de la serie' }).check()
+  await expect(dlg.getByText('Los padres de los convocados recibirán un solo aviso por todos los entrenos cancelados.')).toBeVisible()
+  await dlg.getByRole('button', { name: 'Sí, cancelar' }).click()
+  await expect(page.getByText('Se cancelaron 2 entrenos de la serie. Los padres recibieron un solo aviso.')).toBeVisible()
+  const post = api.calls.filter((c) => c.method === 'POST' && /\/events\/series\/\d+\/cancel$/.test(c.path)).at(-1)!
+  expect(post.body).toEqual({ from_event_id: ids[2] })
+
+  // Toda la serie: queda solo el 2.º
+  dlg = await abrirCancelar(ids[1])
+  await dlg.getByRole('radio', { name: 'Toda la serie (los que faltan)' }).check()
+  await dlg.getByRole('button', { name: 'Sí, cancelar' }).click()
+  await expect(page.getByText('Se canceló 1 entreno de la serie. Los padres recibieron un solo aviso.')).toBeVisible()
+  expect(api.calls.filter((c) => /\/cancel$/.test(c.path)).at(-1)!.body).toEqual({})
+})

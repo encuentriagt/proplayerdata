@@ -230,21 +230,34 @@ export function mockApi(page: Page, role: MockRole = 'coach') {
       }
       return ok(route, list)
     }
+    // v1.43: cancelar la serie (de un entreno en adelante o todos los futuros), un solo aviso
+    const sc = pc.match(/^events\/series\/(\d+)\/cancel$/)
+    if (sc && method === 'POST') {
+      const sid = Number(sc[1])
+      const all = Object.values(events).filter((e: any) => e.series_id === sid && e.status === 'scheduled').sort((a: any, b: any) => a.starts_at.localeCompare(b.starts_at))
+      if (!all.length) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'series_not_found', message: 'No existe la serie.' } }) })
+      const from = body?.from_event_id ? events[body.from_event_id]?.starts_at : new Date().toISOString()
+      const list = all.filter((e: any) => e.starts_at >= from)
+      if (!list.length) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'series_empty', message: 'No quedan entrenos por cancelar.' } }) })
+      list.forEach((e: any) => { e.status = 'cancelled' })
+      return ok(route, { count: list.length })
+    }
     if (pc === 'events/series' && method === 'POST') {
       // Propuesta al backend: crea toda la serie de una vez
       const iso = (d: Date) => d.toISOString().slice(0, 10)
+      const seriesId = nextId++
       let n = 0
       for (let d = new Date(`${body.from}T12:00:00Z`); iso(d) <= body.until; d = new Date(d.getTime() + 864e5)) {
         const wd = ((d.getUTCDay() + 6) % 7) + 1
         if (!body.weekdays.includes(wd)) continue
         const id = nextId++
-        events[id] = { id, type: 'training', title: body.title, display_title: body.title ?? 'Entrenamiento',
+        events[id] = { id, series_id: seriesId, type: 'training', title: body.title, display_title: body.title ?? 'Entrenamiento',
           starts_at: `${iso(d)}T${body.time}:00-06:00`, ends_at: null, location: body.location, opponent_name: null, home_away: null, status: 'scheduled',
           score_us: null, score_them: null, result_published_at: null, notes: body.notes, is_draft: false, published_at: new Date().toISOString(),
           ...openFields(body), callups: (body.callups ?? []).map((c: any) => ({ ...c, player_name: null, guardian_response: 'pending', responded_at: null })), attendance: [], lineup: [], actions: [], player_stats: [] }
         n++
       }
-      return ok(route, { series_id: 1, count: n }, 201)
+      return ok(route, { series_id: seriesId, count: n }, 201)
     }
     if (pc === 'events' && method === 'POST') {
       const id = nextId++

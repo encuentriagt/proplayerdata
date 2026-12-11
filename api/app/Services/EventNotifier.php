@@ -185,20 +185,31 @@ final class EventNotifier
         return [$notified, $unchanged];
     }
 
-    /** «Ana ya tiene su evaluación del partido vs Liceo Norte» (una vez por niño y partido). */
+    /**
+     * «Ana ya tiene su evaluación del partido vs Liceo Norte» (una vez por niño y partido).
+     * En entrenos: «Ana ya tiene su evaluación del entreno del {fecha}» / «Se actualizó la evaluación…».
+     */
     public function ratingAvailable(Event $event, array $playerIds, bool $updated = false): int
     {
         if ($this->seasonClosed($event)) {
             return 0;
         }
         $event->loadMissing('team');
-        $rival = $event->opponent_name ?: 'el rival';
+        $training = $event->type === 'training';
+        if ($training) {
+            $cuando = 'del entreno del '.$event->starts_at->locale('es')->translatedFormat('j \d\e F');
+            $body = trim($event->groupName().' · '.$event->starts_at->locale('es')->translatedFormat('j \d\e F'), ' ·');
+        } else {
+            $rival = $event->opponent_name ?: 'el rival';
+            $cuando = "del partido vs {$rival}";
+            $body = "{$event->team->name} vs {$rival}";
+        }
         $sent = 0;
         foreach (Player::whereIn('id', $playerIds)->get() as $p) {
             $sent += $this->notifications->notify(
                 $this->guardiansOf([$p->id]), 'player_rating', "event:{$event->id}:rating:{$p->id}".($updated ? ':'.now()->format('YmdHisu') : ''),
-                $updated ? "Se actualizó la evaluación de {$p->first_name} del partido vs {$rival}" : "{$p->first_name} ya tiene su evaluación del partido vs {$rival}",
-                "{$event->team->name} vs {$rival}",
+                $updated ? "Se actualizó la evaluación de {$p->first_name} {$cuando}" : "{$p->first_name} ya tiene su evaluación {$cuando}",
+                $body,
                 ['event_id' => $event->id, 'team_id' => $event->team_id, 'player_id' => $p->id, 'child_name' => $p->first_name],
                 $event->organization_id, $p->id,
             );

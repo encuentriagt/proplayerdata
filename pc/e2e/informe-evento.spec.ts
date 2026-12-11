@@ -76,20 +76,21 @@ test('Entreno: solo Convocatoria y «Ficha del entreno» (evaluación de los con
   // Se evalúa a todos los convocados (sin asistencia); quien no vino se deja en blanco
   await expect(page.getByRole('group', { name: 'Evaluación del entreno de Ana López' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Evaluación del entreno de Luis Pérez' })).toBeVisible()
-  const enviar = page.getByRole('button', { name: 'Guardar y enviar ficha' })
+  const enviar = page.getByRole('button', { name: 'Guardar ficha' })
   await expect(enviar).toBeDisabled()
   const notas = { Técnico: '8', Táctico: '7', Físico: '9', Psicológico: '6', Socioafectivo: '10' }
   for (const [k, v] of Object.entries(notas)) await page.getByLabel(`${k} de Ana López`).selectOption(v)
   await expect(page.getByText('1 de 2 evaluados.')).toBeVisible()
   await enviar.click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
-  await expect(page.getByText('Ficha guardada. Sus padres ya pueden ver la evaluación en la App.')).toBeVisible()
+  // Sin confirmación ni aviso a los padres: solo se guarda
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Ficha guardada.', { exact: true })).toBeVisible()
   const put = api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/player-ratings')).at(-1)!
   expect(put.body).toEqual({ ratings: [{ player_id: 15, technique: 8, tactics: 7, physical: 9, psychological: 6, socio_affective: 10 }] })
-  // Ya enviada: «Enviar corrección» solo si cambia algo
-  await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeDisabled()
+  // Ya guardada: «Guardar cambios» solo si cambia algo
+  await expect(page.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled()
   await page.getByLabel('Físico de Ana López').selectOption('8')
-  await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled()
 })
 
 test('Entreno solo informativo: en la convocatoria no hay respuesta de los padres ni transporte', async ({ page }) => {
@@ -117,7 +118,23 @@ test('Ficha del entreno: si alguien dejó de estar convocado, se lista su nombre
     await fetch(`/api/pc/orgs/colegio-demo/events/${id}/callups`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ players: [{ player_id: 18, status: 'called' }] }) })
   }, id)
-  await page.getByRole('button', { name: 'Guardar y enviar ficha' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
-  await expect(page.getByRole('dialog').getByText('Ya no están convocados: Ana López.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Guardar ficha' }).click()
+  await expect(page.getByText('Ya no están convocados: Ana López.', { exact: false })).toBeVisible()
+})
+
+test('Ficha del entreno activa siempre: se llena aunque el entreno no haya empezado (no hay reloj)', async ({ page }) => {
+  const api = mockApi(page, 'coach')
+  await entrar(page, 'coach@demo.gt')
+  const id = await page.evaluate(async () => {
+    const d = new Date(Date.now() - 6 * 3600e3 + 3 * 864e5).toISOString().slice(0, 10)
+    const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ team_id: 1, type: 'training', starts_at: `${d} 16:00`, publish: true, callups: [{ player_id: 15, status: 'called' }] }) })
+    return (await r.json()).data.id
+  })
+  await page.goto(`/colegio-demo/eventos/${id}?tab=evaluacion`)
+  await expect(page.getByText(/Se evalúa cuando empiece/)).toHaveCount(0)
+  await page.getByLabel('Técnico de Ana López').selectOption('9')
+  await page.getByRole('button', { name: 'Guardar ficha' }).click()
+  await expect(page.getByText('Ficha guardada.', { exact: true })).toBeVisible()
+  expect(api.calls.filter((c) => c.path.endsWith('/player-ratings')).at(-1)!.body.ratings[0]).toMatchObject({ player_id: 15, technique: 9 })
 })

@@ -13,6 +13,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -633,5 +634,33 @@ void main() {
     await tester.tap(find.text('Ficha corregida: ganaron 3 a 1'));
     await tester.pumpAndSettle();
     expect(detailCalls(), greaterThan(first));
+  });
+
+  testWidgets('avisos: «Se programaron entrenos» abre el calendario', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _api(
+        inbox: [
+          ..._ackedInbox(),
+          {
+            'id': 6,
+            'kind': 'trainings',
+            'title': 'Se programaron 30 entrenos de Sub-12',
+            'body': 'Lunes y jueves, 3:00 p. m., del 1 al 31 de marzo.',
+            'data': {'series_id': 'abc', 'count': '30'},
+            'read': true,
+            'created_at': todayAt(12),
+          },
+        ],
+      ),
+    );
+    await tester.tap(find.text('Avisos').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Se programaron 30 entrenos de Sub-12'));
+    await tester.pumpAndSettle();
+    final router = GoRouter.of(tester.element(find.byType(Scaffold).last));
+    expect(router.state.uri.path, '/calendario');
   });
 }

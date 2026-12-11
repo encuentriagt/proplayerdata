@@ -44,7 +44,10 @@ class CallupAnswer extends ConsumerStatefulWidget {
   /// Falta responder: convocado, sin respuesta completa, evento a futuro.
   static bool isPending(CalendarEvent e, Callup? c) {
     final start = e.startsAt == null ? null : DateTime.tryParse(e.startsAt!);
-    return c != null &&
+    // Los entrenos son solo informativos: no se responde asistencia ni
+    // transporte (decisión del dueño).
+    return e.isMatch &&
+        c != null &&
         c.isCalled &&
         !isAnswered(c) &&
         !e.isCancelled &&
@@ -63,7 +66,8 @@ class CallupAnswer extends ConsumerStatefulWidget {
     final start = d.event.startsAt == null
         ? null
         : DateTime.tryParse(d.event.startsAt!);
-    return (d.callup?.isCalled ?? false) &&
+    return d.event.isMatch &&
+        (d.callup?.isCalled ?? false) &&
         !d.event.isCancelled &&
         !_isOver(d.event) &&
         d.attendance == null &&

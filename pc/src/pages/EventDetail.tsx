@@ -152,7 +152,7 @@ export function EventDetailPage() {
             {(close) => (
               <>
                 <Link role="menuitem" to={`/${slug}/eventos/${e.id}/editar`} className={MENU_ITEM}><Pencil className="size-4" aria-hidden /> Editar</Link>
-                <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); setConfirm('cancel') }}><CalendarX className="size-4" aria-hidden /> Cancelar actividad</button>
+                <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); setConfirm('cancel') }}><CalendarX className="size-4" aria-hidden /> {e.type === 'training' ? 'Cancelar entreno' : e.type === 'match' ? 'Cancelar partido' : 'Cancelar actividad'}</button>
                 {canForfeit && (
                   <>
                     <div className="my-1 border-t border-line" role="separator" />
@@ -167,7 +167,7 @@ export function EventDetailPage() {
                   </>
                 )}
                 {canDelete && !e.is_draft && !e.result_published_at && (
-                  <p className="max-w-64 px-3 pb-1 pt-2 text-xs text-black/60">Para borrarlo, primero cancele la actividad (se avisará a los padres).</p>
+                  <p className="max-w-64 px-3 pb-1 pt-2 text-xs text-black/60">Para borrarlo, primero cancélelo (se avisará a los padres).</p>
                 )}
               </>
             )}
@@ -280,7 +280,7 @@ export function EventDetailPage() {
       </ConfirmDialog>
       <ForfeitDialog kind={forfeit} opponent={e.opponent_name} busy={forfeitSave.isPending} error={forfeitSave.error}
         onConfirm={() => forfeit && forfeitSave.mutate(forfeit)} onCancel={() => setForfeit(null)} />
-      <ConfirmDialog open={confirm === 'cancel'} title="¿Cancelar esta actividad?" confirmLabel="Sí, cancelar" danger
+      <ConfirmDialog open={confirm === 'cancel'} title={e.type === 'training' ? '¿Cancelar este entreno?' : e.type === 'match' ? '¿Cancelar este partido?' : '¿Cancelar esta actividad?'} confirmLabel="Sí, cancelar" danger
         busy={cancel.isPending} onConfirm={() => cancel.mutate()} onCancel={() => setConfirm(null)}>
         {e.is_draft ? 'Es un borrador: no se avisará a nadie.' : 'Se avisará a los padres de los jugadores convocados.'}
         <ErrorAlert error={cancel.error} />

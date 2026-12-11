@@ -106,26 +106,27 @@ class EventsTest extends TestCase
         \App\Models\EventCallup::create(['event_id' => $pasado, 'player_id' => $ana->id, 'status' => 'called']);
         $url = $this->base."/events/{$pasado}";
         $r = ['technique' => 8, 'tactics' => 7, 'physical' => 6, 'psychological' => 9, 'socio_affective' => null];
-        // Antes de empezar → not_started.
+        // v1.44: antes de empezar también se guarda (sin aviso); cancelado → event_closed.
         $futuro = \App\Models\Event::forceCreate(['organization_id' => $org->id, 'team_id' => $team->id, 'type' => 'training',
             'starts_at' => now()->addDay(), 'status' => 'scheduled', 'published_at' => now()])->id;
         \App\Models\EventCallup::create(['event_id' => $futuro, 'player_id' => $ana->id, 'status' => 'called']);
+        $this->as($coach)->putJson($this->base."/events/{$futuro}/player-ratings", ['ratings' => [['player_id' => $ana->id] + $r]])->assertOk();
+        $this->as($coach)->getJson($this->base."/events/{$futuro}")->assertJsonPath('data.player_ratings.0.technique', 8);
+        \App\Models\Event::whereKey($futuro)->update(['status' => 'cancelled']);
         $this->as($coach)->putJson($this->base."/events/{$futuro}/player-ratings", ['ratings' => [['player_id' => $ana->id] + $r]])
-            ->assertStatus(422)->assertJsonPath('error.code', 'not_started');
+            ->assertStatus(422)->assertJsonPath('error.code', 'event_closed');
         // No convocado → 422 con player_ids.
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $beto->id] + $r]])
             ->assertStatus(422)->assertJsonPath('error.code', 'player_not_called')->assertJsonPath('error.player_ids.0', $beto->id);
-        // Válido → se guarda y avisa al padre.
+        // Válido → se guarda, sin aviso al padre (v1.44); la App la ve en el detalle.
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $ana->id] + $r]])->assertOk();
         $this->as($coach)->getJson($url)->assertOk()->assertJsonPath('data.player_ratings.0.player_id', $ana->id)->assertJsonPath('data.player_ratings.0.psychological', 9);
-        $this->assertSame(1, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
         $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$pasado}")->assertOk()->assertJsonPath('data.rating.technique', 8)->assertJsonPath('data.rating.socio_affective', null);
 
-        // Guardar igual no reavisa; cambiar sí.
-        $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $ana->id] + $r]])->assertOk();
-        $this->assertSame(1, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
+        // Corregir tampoco avisa.
         $this->as($coach)->putJson("$url/player-ratings", ['ratings' => [['player_id' => $ana->id] + ['technique' => 5] + $r]])->assertOk();
-        $this->assertSame(2, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
+        $this->as($papa)->getJson("/api/app/children/{$ana->id}/events/{$pasado}")->assertJsonPath('data.rating.technique', 5);
+        $this->assertSame(0, UserNotification::where('user_id', $papa->id)->where('kind', 'player_rating')->count());
     }
 
     public function test_cancelar_serie_de_entrenos(): void

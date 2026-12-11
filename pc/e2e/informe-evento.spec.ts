@@ -105,3 +105,19 @@ test('Entreno solo informativo: en la convocatoria no hay respuesta de los padre
   await page.goto(`/colegio-demo/eventos/${match}?tab=convocatoria`)
   await expect(page.getByText('Pendiente').first()).toBeVisible()
 })
+
+test('Ficha del entreno: si alguien dejó de estar convocado, se lista su nombre (422 player_not_called)', async ({ page }) => {
+  mockApi(page, 'coach')
+  await entrar(page, 'coach@demo.gt')
+  const id = await crear(page, 'training', false)
+  await page.goto(`/colegio-demo/eventos/${id}`)
+  await page.getByLabel('Técnico de Ana López').selectOption('7')
+  // Mientras tanto, Ana deja de estar convocada (p. ej. desde otra sesión)
+  await page.evaluate(async (id) => {
+    await fetch(`/api/pc/orgs/colegio-demo/events/${id}/callups`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ players: [{ player_id: 18, status: 'called' }] }) })
+  }, id)
+  await page.getByRole('button', { name: 'Guardar y enviar ficha' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
+  await expect(page.getByRole('dialog').getByText('Ya no están convocados: Ana López.', { exact: false })).toBeVisible()
+})

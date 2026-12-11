@@ -352,6 +352,43 @@ class EventController extends Controller
     }
 
     /**
+     * Cancela una serie de entrenos de una vez. Con from_event_id, ese entreno y los siguientes;
+     * sin él, todos los futuros de la serie. Un solo aviso por padre (event_cancelled).
+     */
+    public function cancelSeries(Request $request, Organization $organization, string $seriesId, OrgAccess $access): JsonResponse
+    {
+        $data = $request->validate(['from_event_id' => ['nullable', 'integer']]);
+        $series = Event::with('team')->where('organization_id', $organization->id)->where('series_id', $seriesId)
+            ->where('type', 'training')->whereNotNull('published_at')->orderBy('starts_at')->get();
+        if ($series->isEmpty()) {
+            return ApiError::response('series_not_found', 'No se encontró la serie de entrenos.', 404);
+        }
+        $access->authorize($access->canWorkOnEvent($series->first()));
+
+        if ($data['from_event_id'] ?? null) {
+            $desde = $series->firstWhere('id', (int) $data['from_event_id']);
+            if (! $desde) {
+                return ApiError::response('validation_failed', 'Ese entreno no es de la serie.', 422);
+            }
+            // Ese entreno y los siguientes (por fecha), aún programados.
+            $target = $series->filter(fn ($e) => $e->status === 'scheduled' && $e->starts_at >= $desde->starts_at);
+        } else {
+            // Todos los futuros aún programados.
+            $target = $series->filter(fn ($e) => $e->status === 'scheduled' && $e->starts_at->isFuture());
+        }
+        if ($target->isEmpty()) {
+            return ApiError::response('series_empty', 'No quedan entrenos por cancelar en la serie.', 422);
+        }
+
+        DB::transaction(fn () => Event::whereIn('id', $target->pluck('id'))->update(['status' => 'cancelled']));
+        $called = EventCallup::whereIn('event_id', $target->pluck('id'))->called()->pluck('player_id')->map(fn ($i) => (int) $i)->unique()->values()->all();
+        $this->notifier->seriesCancelled($target->values(), $called, $seriesId);
+        Audit::log('event.series_cancelled', $target->first(), ['series_id' => $seriesId, 'count' => $target->count()], $organization->id);
+
+        return response()->json(['data' => ['count' => $target->count()]]);
+    }
+
+    /**
      * Publica un borrador: aparece en la App y avisa a los padres de los convocados.
      * Si ya estaba publicado responde igual sin volver a avisar (idempotente).
      */

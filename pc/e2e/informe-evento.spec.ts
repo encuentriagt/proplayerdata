@@ -62,49 +62,32 @@ for (const [rol, email] of [['coach', 'coach@demo.gt'], ['org_admin', 'admin@dem
   })
 }
 
-test('Informe del entreno: solo asistencia, con la nota', async ({ page }) => {
-  mockApi(page, 'coach')
-  await entrar(page, 'coach@demo.gt')
-  const id = await crear(page, 'training', false)
-  await page.goto(`/colegio-demo/eventos/${id}`)
-  const pdf = await descargar(page)
-  await expect(page).toHaveTitle(/^Reporte_Sub-15Masculino_Entreno_\d{4}-\d{2}-\d{2}$/)
-  await expect(pdf).toContainText('Informe del entreno')
-  await expect(pdf.locator('tr', { hasText: 'Luis Pérez' })).toContainText('Esguince de tobillo')
-  await expect(pdf.locator('th', { hasText: /^Min jugados$/ })).toHaveCount(0)
-})
-
-test('Entreno: paso 3 «Evaluación» (sin marcador) a quien asistió, y sale en el informe', async ({ page }) => {
+test('Entreno: solo Convocatoria y «Ficha del entreno» (evaluación de los convocados), sin asistencia ni informe por entreno', async ({ page }) => {
   const api = mockApi(page, 'coach')
   await entrar(page, 'coach@demo.gt')
   const id = await crear(page, 'training', false)
   await page.goto(`/colegio-demo/eventos/${id}`)
-  // Con la asistencia lista, el entreno pasado abre en Evaluación
-  await expect(page.getByRole('tab', { name: /Evaluación/ })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByRole('heading', { name: 'Evaluación del entreno' })).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveText([/Convocatoria/, /Ficha del entreno/])
+  // El entreno pasado abre en la ficha; no hay informe por entreno (será semanal)
+  await expect(page.getByRole('tab', { name: /Ficha del entreno/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: /Descargar informe/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Ficha del entreno' })).toBeVisible()
   await expect(page.getByText(/Marcador|Goles/)).toHaveCount(0)
-  // Solo Ana (asistió); Luis (lesión) no se evalúa
+  // Se evalúa a todos los convocados (sin asistencia); quien no vino se deja en blanco
   await expect(page.getByRole('group', { name: 'Evaluación del entreno de Ana López' })).toBeVisible()
-  await expect(page.getByRole('group', { name: /Evaluación del entreno de Luis/ })).toHaveCount(0)
-  const enviar = page.getByRole('button', { name: 'Guardar y enviar evaluación' })
+  await expect(page.getByRole('group', { name: 'Evaluación del entreno de Luis Pérez' })).toBeVisible()
+  const enviar = page.getByRole('button', { name: 'Guardar y enviar ficha' })
   await expect(enviar).toBeDisabled()
   const notas = { Técnico: '8', Táctico: '7', Físico: '9', Psicológico: '6', Socioafectivo: '10' }
   for (const [k, v] of Object.entries(notas)) await page.getByLabel(`${k} de Ana López`).selectOption(v)
-  await expect(page.getByText('1 de 1 evaluados.')).toBeVisible()
+  await expect(page.getByText('1 de 2 evaluados.')).toBeVisible()
   await enviar.click()
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click()
-  await expect(page.getByText('Evaluación guardada. Sus padres ya la pueden ver en la App.')).toBeVisible()
+  await expect(page.getByText('Ficha guardada. Sus padres ya pueden ver la evaluación en la App.')).toBeVisible()
   const put = api.calls.filter((c) => c.method === 'PUT' && c.path.endsWith('/player-ratings')).at(-1)!
   expect(put.body).toEqual({ ratings: [{ player_id: 15, technique: 8, tactics: 7, physical: 9, psychological: 6, socio_affective: 10 }] })
   // Ya enviada: «Enviar corrección» solo si cambia algo
   await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeDisabled()
   await page.getByLabel('Físico de Ana López').selectOption('8')
   await expect(page.getByRole('button', { name: 'Enviar corrección' })).toBeEnabled()
-
-  const pdf = await descargar(page)
-  const tabla = pdf.getByTestId('informe-evaluacion')
-  await expect(pdf).toContainText('Evaluación del coach')
-  const ana = tabla.locator('tr', { hasText: 'Ana López' })
-  await expect(ana.locator('td.c-s')).toHaveText(['8', '7', '9', '6', '10', '8'])
-  await expect(tabla.locator('tr', { hasText: 'Luis Pérez' })).toHaveCount(0)
 })

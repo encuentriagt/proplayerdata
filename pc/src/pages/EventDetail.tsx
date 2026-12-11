@@ -21,7 +21,6 @@ import { MatchSheetTab } from './event/MatchSheetTab'
 import { TrainingRatingsTab } from './event/TrainingRatingsTab'
 
 type Tab = 'convocatoria' | 'asistencia' | 'ficha' | 'evaluacion'
-const STEP_NUMBER: Record<Tab, number> = { convocatoria: 1, asistencia: 2, ficha: 3, evaluacion: 3 }
 
 export function EventDetailPage() {
   const { id } = useParams()
@@ -67,14 +66,17 @@ export function EventDetailPage() {
   if (ev.isError || !ev.data) return <ErrorAlert error={ev.error} />
   const e = ev.data
 
-  const trainingRatings = e.type === 'training' && !e.is_draft && Array.isArray(e.player_ratings)
-  const tabs: { key: Tab; label: string }[] = [
-    { key: 'convocatoria', label: 'Convocatoria' },
-    { key: 'asistencia', label: 'Asistencia' },
-    ...(e.type === 'match' ? [{ key: 'ficha' as Tab, label: 'Ficha del partido' }] : []),
-    // Entreno: evaluación del coach (sin marcador), cuando la API ya manda `player_ratings` en entrenos.
-    ...(trainingRatings ? [{ key: 'evaluacion' as Tab, label: 'Evaluación' }] : []),
-  ]
+  // Entreno (pedido del dueño): sin asistencia; 1 Convocatoria → 2 Ficha del entreno (solo la evaluación del coach).
+  // Partido: 1 Convocatoria → 2 Asistencia → 3 Ficha del partido. Otras actividades: Convocatoria y Asistencia.
+  const isTraining = e.type === 'training'
+  const tabs: { key: Tab; label: string }[] = isTraining
+    ? [{ key: 'convocatoria', label: 'Convocatoria' }, { key: 'evaluacion', label: STEP_LABEL.evaluacion }]
+    : [
+        { key: 'convocatoria', label: 'Convocatoria' },
+        { key: 'asistencia', label: 'Asistencia' },
+        ...(e.type === 'match' ? [{ key: 'ficha' as Tab, label: 'Ficha del partido' }] : []),
+      ]
+  const stepNumber = (t: Tab) => tabs.findIndex((x) => x.key === t) + 1
   const isPast = !!e.starts_at && new Date(e.starts_at) < new Date()
   // Publicar un borrador: fecha, rival (partido) y al menos un convocado. Se completa con "Editar".
   const publishMissing = [
@@ -84,16 +86,16 @@ export function EventDetailPage() {
     e.type === 'match' && !e.callups.some((c) => c.status === 'called') && 'al menos un convocado',
   ].filter(Boolean) as string[]
   const canPublish = publishMissing.length === 0
-  // Informe: se ve el botón en partidos y entrenos publicados; se habilita al finalizar el partido
-  // (resultado publicado) o cuando ya pasó el entreno.
-  const showReport = !e.is_draft && e.status !== 'cancelled' && (e.type === 'match' || e.type === 'training')
-  const reportReady = (e.type === 'match' && !!e.result_published_at) || (e.type === 'training' && isPast)
+  // Informe: solo partidos publicados; se habilita al finalizar el partido (resultado publicado).
+  // Los entrenos no llevan informe por entreno: tendrán un reporte semanal (pendiente).
+  const showReport = !e.is_draft && e.status !== 'cancelled' && e.type === 'match'
+  const reportReady = !!e.result_published_at
   const canReport = showReport && reportReady && !!roster.data
   // Ganar / perder por default: partidos publicados sin resultado todavía.
   const canForfeit = e.type === 'match' && !e.is_draft && e.status === 'scheduled' && !e.result_published_at
-  // Pasos: 1 Convocatoria → 2 Asistencia → 3 Ficha. Se puede ver un paso, pero no editarlo sin el anterior.
+  // Pasos (ver `tabs`). Se puede ver un paso, pero no editarlo sin el anterior.
   const lockOf = (t: Tab) => missingStep(e, t)
-  const wanted: Tab = e.type === 'match' && isPast ? 'ficha' : trainingRatings && isPast && stepDone(e, 'asistencia') ? 'evaluacion' : isPast ? 'asistencia' : 'convocatoria'
+  const wanted: Tab = !isPast ? 'convocatoria' : e.type === 'match' ? 'ficha' : isTraining ? 'evaluacion' : 'asistencia'
   const defaultTab: Tab = lockOf(wanted) ?? wanted
   const requested = params.get('tab') as Tab | null
   const tab: Tab = requested && tabs.some((t) => t.key === requested) ? requested : defaultTab
@@ -201,7 +203,7 @@ export function EventDetailPage() {
             <button className="btn-secondary" disabled={!canReport} onClick={report.print}>
               <FileDown className="size-4" aria-hidden /> Descargar informe {e.type === 'match' ? 'del partido' : 'del entreno'}
             </button>
-            {!reportReady && <span className="text-sm text-muted">{e.type === 'match' ? 'Disponible al finalizar el partido.' : 'Disponible cuando termine el entreno.'}</span>}
+            {!reportReady && <span className="text-sm text-muted">Disponible al finalizar el partido.</span>}
           </div>
         )}
 
@@ -219,7 +221,7 @@ export function EventDetailPage() {
           {/* Pestañas subrayadas (diseño) */}
           <div role="tablist" aria-label="Secciones del evento" className="sticky top-[60px] z-10 -mx-4 mb-5 flex gap-6 overflow-x-auto border-b border-line bg-paper px-4 lg:top-0">
             {tabs.map((t) => {
-              const n = STEP_NUMBER[t.key]
+              const n = stepNumber(t.key)
               const done = stepDone(e, t.key)
               const lock = lockOf(t.key)
               return (
@@ -241,7 +243,7 @@ export function EventDetailPage() {
               <div className="mb-4">
                 <Alert tone="warning">
                   <span className="flex flex-wrap items-center justify-between gap-2">
-                    <span>Solo lectura: primero llene el paso {STEP_NUMBER[locked]} ({STEP_LABEL[locked]}).</span>
+                    <span>Solo lectura: primero llene el paso {stepNumber(locked)} ({STEP_LABEL[locked]}).</span>
                     <button className="btn-secondary min-h-10 text-sm" onClick={() => goTo(locked)}>Ir a {STEP_LABEL[locked]}</button>
                   </span>
                 </Alert>
@@ -263,7 +265,7 @@ export function EventDetailPage() {
         </>
       )}
 
-      <ConfirmDialog open={!!lockPopup && !!lockOf(lockPopup)} title={lockPopup && lockOf(lockPopup) ? `Primero llene el paso ${STEP_NUMBER[lockOf(lockPopup)!]}: ${STEP_LABEL[lockOf(lockPopup)!]}` : ''}
+      <ConfirmDialog open={!!lockPopup && !!lockOf(lockPopup)} title={lockPopup && lockOf(lockPopup) ? `Primero llene el paso ${stepNumber(lockOf(lockPopup)!)}: ${STEP_LABEL[lockOf(lockPopup)!]}` : ''}
         confirmLabel={lockPopup && lockOf(lockPopup) ? `Ir a ${STEP_LABEL[lockOf(lockPopup)!]}` : 'Ir'} cancelLabel="Solo ver"
         onConfirm={() => { const need = lockPopup && lockOf(lockPopup); setLockPopup(null); if (need) setParams({ tab: need }, { replace: true }) }}
         onCancel={() => setLockPopup(null)}>

@@ -1,8 +1,8 @@
 import type { EventDetail } from './types'
 
-/** `evaluacion`: paso 3 del entreno (evaluación del coach, sin marcador). */
+/** `evaluacion`: paso 2 del entreno, «Ficha del entreno» (solo la evaluación del coach; los entrenos no llevan asistencia). */
 export type StepTab = 'convocatoria' | 'asistencia' | 'ficha' | 'evaluacion'
-export const STEP_LABEL: Record<StepTab, string> = { convocatoria: 'Convocatoria', asistencia: 'Asistencia', ficha: 'Ficha del partido', evaluacion: 'Evaluación' }
+export const STEP_LABEL: Record<StepTab, string> = { convocatoria: 'Convocatoria', asistencia: 'Asistencia', ficha: 'Ficha del partido', evaluacion: 'Ficha del entreno' }
 
 type Ev = Pick<EventDetail, 'callups' | 'attendance' | 'result_published_at'> & { type?: EventDetail['type']; forfeit?: EventDetail['forfeit']; player_ratings?: EventDetail['player_ratings'] }
 
@@ -32,7 +32,8 @@ export function stepDone(e: Ev, tab: StepTab): boolean {
 }
 
 /**
- * Regla de pasos: no se llena la asistencia sin convocatoria, ni la ficha sin asistencia.
+ * Regla de pasos: no se llena la asistencia sin convocatoria, ni la ficha del partido sin asistencia.
+ * La ficha del entreno solo pide la convocatoria.
  * Devuelve el paso anterior que falta (se puede ver el paso, pero no editarlo), o null si se puede editar.
  */
 export function missingStep(e: Ev, tab: StepTab): StepTab | null {
@@ -40,6 +41,6 @@ export function missingStep(e: Ev, tab: StepTab): StepTab | null {
   // Ganado o perdido por default: la ficha es nula (solo se muestra el resultado), no depende de los pasos.
   if (tab === 'ficha' && e.forfeit) return null
   if (!callupsDone(e)) return 'convocatoria'
-  if ((tab === 'ficha' || tab === 'evaluacion') && !attendanceDone(e)) return 'asistencia'
+  if (tab === 'ficha' && !attendanceDone(e)) return 'asistencia'
   return null
 }

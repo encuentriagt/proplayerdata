@@ -78,7 +78,7 @@ test('Asistencia: Titular o Suplente a quien llegó; al guardar se avisa junto c
   await expect(page.getByRole('region', { name: 'Minutos jugados' })).toHaveCount(0)
 })
 
-test('Asistencia: en borrador no se avisa la alineación y en entrenos no hay titulares', async ({ page }) => {
+test('Asistencia: en borrador no se avisa la alineación; los entrenos no llevan asistencia', async ({ page }) => {
   const api = mockApi(page)
   await entrar(page)
   const draft = await crear(page, 'match', false)
@@ -94,7 +94,7 @@ test('Asistencia: en borrador no se avisa la alineación y en entrenos no hay ti
 
   const training = await crear(page, 'training')
   await page.goto(`/colegio-demo/eventos/${training}?tab=asistencia`)
-  await page.getByRole('group', { name: 'Asistencia de Ana López' }).getByRole('button', { name: 'Asiste', exact: true }).click()
-  await expect(page.getByRole('group', { name: 'Titular o suplente: Ana López' })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Alineación' })).toHaveCount(0)
+  // Entreno: solo Convocatoria y Ficha del entreno (sin Asistencia ni titulares)
+  await expect(page.getByRole('tab')).toHaveText([/Convocatoria/, /Ficha del entreno/])
+  await expect(page.getByRole('group', { name: /Asistencia de/ })).toHaveCount(0)
 })

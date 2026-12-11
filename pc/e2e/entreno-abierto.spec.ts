@@ -51,7 +51,7 @@ test('Entreno «Sin equipo» (coach, recurrente): solo jugadores independientes;
   await page.getByRole('checkbox', { name: 'Se repite' }).check()
   await page.getByRole('button', { name: '1 mes' }).click()
   await page.getByRole('button', { name: /^Crear \d+ entrenos$/ }).click()
-  await expect(page.getByRole('dialog').getByText(/Se programaron \d+ entrenos \(Sin equipo\): [a-zé]+, 3:30 p\. m\./)).toBeVisible()
+  await expect(page.getByRole('dialog').getByText(/Se programaron \d+ entrenos \(Sin equipo\): [^,]+, 3:30 p\. m\./)).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: /^Crear \d+ y avisar$/ }).click()
   const post = api.calls.find((c) => c.method === 'POST' && c.path.endsWith('/events/series'))!
   expect(post.body).toMatchObject({ audience: 'no_team', callups: [{ player_id: 40, status: 'called' }] })

@@ -37,11 +37,11 @@ test('Evaluación del coach: radar 0–100 por deporte y se guarda', async ({ pa
 test('Lesión en Asistencia es una ausencia justificada: sin aviso urgente ni «Padre enterado»', async ({ page }) => {
   const api = mockApi(page)
   await entrar(page)
-  // Entreno en borrador con dos convocados
+  // Actividad («Otro») en borrador con dos convocados (los entrenos ya no llevan asistencia)
   const id = await page.evaluate(async () => {
     const d = new Date(Date.now() - 6 * 3600e3 + 864e5).toISOString().slice(0, 10)
     const r = await fetch('/api/pc/orgs/colegio-demo/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ team_id: 1, type: 'training', starts_at: `${d} 16:00`, publish: false,
+      body: JSON.stringify({ team_id: 1, type: 'other', starts_at: `${d} 16:00`, publish: false,
         callups: [{ player_id: 15, status: 'called' }, { player_id: 18, status: 'called' }] }) })
     return (await r.json()).data.id
   })
